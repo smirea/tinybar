@@ -91,8 +91,9 @@ and add `--zap` to also delete your history and settings.
 ## Read-only by design
 
 Tinybar uses the logins your official CLIs already store and calls the same endpoints they call for
-`/usage`. It never refreshes a token or sends a prompt. The one exception: using a Codex banked reset when
-you confirm it in the popover, which goes through the Codex CLI ([ADR 0014](docs/adr/0014-using-codex-banked-resets.md)). When a login
+`/usage`. It never refreshes a token or sends a prompt. The exceptions: using a Codex banked reset when
+you confirm it in the popover, which goes through the Codex CLI ([ADR 0014](docs/adr/0014-using-codex-banked-resets.md)), and running
+`grok models` when a Grok login expires, so the Grok CLI renews it ([ADR 0015](docs/adr/0015-grok-renewed-through-its-cli.md)). When a login
 expires, the card turns stale until you run `claude`, `codex` or `agy` once, open Cursor, or run
 `opencode auth login`, `copilot login`, `gh auth login` or `grok`. Grok's login lasts six hours, so once it
 expires Tinybar starts `grok` itself, which renews it ([ADR 0018](docs/adr/0018-grok-cli-when-the-login-expires.md)).
