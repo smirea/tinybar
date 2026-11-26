@@ -42,8 +42,8 @@ enum CodexAppServer {
         var title: String?
     }
 
-    static func fetch(timeout: TimeInterval = 15) async throws -> ProviderSnapshot {
-        try await snapshot(from: call("account/rateLimits/read", params: [:], home: nil, executable: locateCodex(), timeout: timeout))
+    static func fetch(home: URL? = nil, timeout: TimeInterval = 15) async throws -> ProviderSnapshot {
+        try await snapshot(from: call("account/rateLimits/read", params: [:], home: home, executable: locateCodex(), timeout: timeout))
     }
 
     private struct ConsumeResponse: Decodable {
