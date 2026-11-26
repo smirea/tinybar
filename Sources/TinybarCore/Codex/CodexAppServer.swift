@@ -1,8 +1,8 @@
 import Foundation
 
 /// A short-lived `codex app-server` (sandboxed read-only, no approvals), asked one JSON-RPC
-/// question and then terminated. Lets the CLI use and refresh its own login: the fallback source
-/// for limits, and the only way Tinybar uses a Banked Reset (ADR 0014).
+/// question and then terminated. Lets the CLI use and refresh its own login: the only source for
+/// limits, as in T3 Code (ADR 0016), and the only way Tinybar uses a Banked Reset (ADR 0014).
 enum CodexAppServer {
     struct Response: Decodable {
         var rateLimits: Snapshot
@@ -146,8 +146,11 @@ enum CodexAppServer {
             try rpc.send(["id": 1, "method": "initialize", "params": ["clientInfo": ["name": "tinybar", "version": "0.1.0"]]])
             _ = try rpc.response(id: 1)
             try rpc.send(["method": "initialized", "params": [String: Any]()])
-            try rpc.send(["id": 2, "method": method, "params": params])
-            return try rpc.result(id: 2)
+            // As T3 Code asks: with no account the CLI couldn't sign in, even after refreshing.
+            try rpc.send(["id": 2, "method": "account/read", "params": [String: Any]()])
+            guard (try rpc.response(id: 2)["result"] as? [String: Any])?["account"] is [String: Any] else { throw ProviderError.loginExpired }
+            try rpc.send(["id": 3, "method": method, "params": params])
+            return try rpc.result(id: 3)
         }
     }
 }
