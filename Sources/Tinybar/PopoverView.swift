@@ -1447,8 +1447,7 @@ private struct SubscriptionRow: View {
     }
 }
 
-/// One subscription's settings: whether Tinybar reads it, its logins and where each comes from,
-/// and its browser fallback.
+/// One subscription's settings: whether Tinybar reads it, and its logins and where each comes from.
 private struct SubscriptionPage: View {
     let model: AppModel
     let id: ProviderID
@@ -1464,7 +1463,6 @@ private struct SubscriptionPage: View {
     }
 
     var body: some View {
-        @Bindable var settings = model.settings
         VStack(alignment: .leading, spacing: 18) {
             SettingsSection(nil, footer: loginFooter) {
                 SettingsToggle(isOn: Binding(get: { model.providers[id] != nil }, set: { model.setEnabled(id, $0) }), first: true) {
@@ -1473,24 +1471,6 @@ private struct SubscriptionPage: View {
             }
             if LoginFolderKind.of(id) != nil {
                 AccountsSection(model: model, id: id)
-            }
-            if id.hasBrowserFallback {
-                SettingsSection(
-                    "Browser fallback",
-                    footer: "When the CLI login is missing or expired, read your signed-in browser session instead. Chromium browsers ask once for Keychain access.")
-                {
-                    let _ = settings.browserFallbackRevision
-                    SettingsToggle(isOn: Binding(
-                        get: { settings.isBrowserFallbackEnabled(id) },
-                        set: {
-                            settings.setBrowserFallback(id, $0)
-                            if $0 { Task { await model.refresh(force: true) } }
-                        }),
-                        first: true)
-                    {
-                        Text("Read \(id.webDomain)")
-                    }
-                }
             }
         }
         .padding(.top, 4)
