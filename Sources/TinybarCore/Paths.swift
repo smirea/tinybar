@@ -22,13 +22,16 @@ public enum Paths {
         cliHome("CODEX_HOME", default: ".codex", env: env)
     }
 
-    /// Common CLI install folders. Codex and child process PATHs put system installs first.
+    /// The login shell's PATH first, so the CLI found is the one the user runs in a terminal (as T3
+    /// Code reads it), then common CLI install folders. Codex and child process PATHs put system
+    /// installs first among those.
     static func cliDirectories(home: URL = Paths.home, systemFirst: Bool = false) -> [String] {
         let local = [home.appendingPathComponent(".local/bin").path]
         let system = ["/opt/homebrew/bin", "/usr/local/bin"]
         let preferred = systemFirst ? system + local : local + system
         let additional = [".bun/bin", ".volta/bin", "bin"].map { home.appendingPathComponent($0).path }
-        return preferred + additional
+        var seen = Set<String>()
+        return (shellPATH + preferred + additional).filter { seen.insert($0).inserted }
     }
 
     /// Find a CLI by its install location, since GUI apps get a minimal PATH.
@@ -43,6 +46,17 @@ public enum Paths {
         if let inherited, !inherited.isEmpty { directories.append(inherited) }
         return directories.joined(separator: ":")
     }
+
+    /// Read once: an interactive login shell (`-ilc`), since version managers often extend PATH only
+    /// in `.zshrc`. Markers skip anything the shell's startup files print.
+    private static let shellPATH: [String] = {
+        let shell = ProcessInfo.processInfo.environment["SHELL"].flatMap { $0.hasPrefix("/") ? $0 : nil } ?? "/bin/zsh"
+        let marker = "__TINYBAR_PATH__"
+        guard let output = ChildProcess.output(of: shell, ["-ilc", "printf '\(marker)%s\(marker)' \"$PATH\""], timeout: 10),
+              let start = output.range(of: marker), let end = output.range(of: marker, range: start.upperBound..<output.endIndex)
+        else { return [] }
+        return output[start.upperBound..<end.lowerBound].split(separator: ":").map(String.init).filter { $0.hasPrefix("/") }
+    }()
 
     /// OpenCode's data directory: `XDG_DATA_HOME` if absolute, as OpenCode reads it, else `~/.local/share`.
     public static func openCodeData(env: [String: String] = ProcessInfo.processInfo.environment) -> URL {

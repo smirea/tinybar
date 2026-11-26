@@ -98,10 +98,9 @@ final class AppModel {
         self.settings = settings
         logRoots = UsageStore.logRoots
         logWatcher = LogWatcher(roots: logRoots)
-        let browserFlags = settings.browserFallbackFlags
         sources = [
-            .claude: ClaudeProvider(allowBrowser: { browserFlags.isEnabled(.claude) }),
-            .codex: CodexProvider(allowBrowser: { browserFlags.isEnabled(.codex) }),
+            .claude: ClaudeProvider(),
+            .codex: CodexProvider(),
             .gemini: GeminiProvider(),
             .cursor: CursorProvider(isOptedIn: { Settings.isTurnedOn(.cursor) }),
             .opencode: OpenCodeProvider(),
@@ -348,9 +347,9 @@ final class AppModel {
         return usageTask
     }
 
-    /// Discovery of a proxy login alone doesn't opt into the CLI's subprocess or Keychain fallback.
+    /// Discovery of a proxy login alone doesn't opt into the CLI's subprocess.
     private func allowsDefaultFallback(_ id: ProviderID) -> Bool {
-        Settings.isTurnedOn(id) || settings.isBrowserFallbackEnabled(id)
+        Settings.isTurnedOn(id)
     }
 
     private func reconcileProxyAccounts(now: Date) {
