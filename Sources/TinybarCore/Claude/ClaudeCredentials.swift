@@ -1,7 +1,7 @@
 import Foundation
 
 /// Where Claude Code keeps its login, only to tell whether there is one and whose it is. The token
-/// itself is never read: limits come through the CLI (ADR 0016).
+/// itself is never read: limits come through the CLI (fork ADR 3).
 public enum ClaudeCredentials {
     static let keychainService = "Claude Code-credentials"
 

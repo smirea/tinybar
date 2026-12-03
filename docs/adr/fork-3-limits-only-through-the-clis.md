@@ -18,8 +18,10 @@ Tinybar now does exactly that, and nothing else, for both: no Keychain or `auth.
 
 ## Consequences
 
-- Polling renews Claude and Codex logins, as it already did for Grok (ADR 0015) and claude-swap (ADR 0010). Tinybar still never sends a refresh token or writes a credential itself.
+- Polling renews Claude and Codex logins, as it already did for Grok (fork ADR 2) and claude-swap (ADR 0010). Tinybar still never sends a refresh token or writes a credential itself.
 - A login the CLI can't renew (revoked, signed out, CLI missing) still goes Stale with the same hint.
 - Claude's plan is the name Claude Code reports ("Ultra"), not one derived from the stored rate-limit tier. Claude's Banked Resets show only when `get_usage` carries them; T3 Code reads those with the token, which this ADR rules out.
 - `get_usage` is marked experimental in the Agent SDK. If it changes shape, the Claude card shows an error until Tinybar follows.
 - Removing the upstream files for the direct and browser paths makes the daily rebase onto upstream conflict when upstream edits them.
+- CLIProxyAPI accounts (upstream's ADR 0016) aren't CLI logins, so there is no CLI to ask. They keep upstream's direct reads with the token CLIProxyAPI stores (`ClaudeUsageAPI`, `CodexUsageAPI`), which stay for them alone.
+- CLIs are found on the login shell's PATH first (`Paths.locateCLI`), and the app adds that PATH to its own at launch, so a CLI that is a node script finds the node a terminal would. Upstream's install-folder lists come after.
