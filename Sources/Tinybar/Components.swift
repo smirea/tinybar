@@ -416,6 +416,8 @@ enum PopoverSnapshotOptions {
     static let redactProjects = CommandLine.arguments.contains("--redact-projects")
     /// `--tall` lets a page grow past the popover's height, to see all of it at once.
     static let tall = CommandLine.arguments.contains("--tall")
+    /// The fork updates through `fork-sync`, so the update pill only shows in `--update` snapshots.
+    static let updatePill = CommandLine.arguments.contains("--update")
 
     static func projects(_ lines: [UsageSummary.Line]) -> [UsageSummary.Line] {
         guard redactProjects else { return lines }

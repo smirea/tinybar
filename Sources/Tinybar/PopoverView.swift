@@ -1199,7 +1199,7 @@ private struct Footer: View {
     var body: some View {
         HStack(spacing: 6) {
             ForkLink()
-            if model.updater.release != nil {
+            if PopoverSnapshotOptions.updatePill, model.updater.release != nil {
                 UpdatePill(updater: model.updater)
             } else {
                 Group {

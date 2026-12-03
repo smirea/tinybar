@@ -22,4 +22,5 @@ The overview defaults to Bars: a row per Limit Window with its pace notch, share
 
 `Scripts/install.sh` builds, signs with the local Apple Development identity and replaces `/Applications/Tinybar.app`.
 `fork-sync` (in `~/code/scripts`) rebases `main` onto `upstream/main` every day at noon, pushes, and reinstalls.
-Don't install the Homebrew cask alongside it: its updater would put the upstream app back.
+The upstream updater is off: no release checks, update pill or notification. Don't install the Homebrew cask alongside it,
+it would put the upstream app back.

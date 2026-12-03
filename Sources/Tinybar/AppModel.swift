@@ -203,7 +203,6 @@ final class AppModel {
             return nil
         }
         isFetching = true
-        let pausesAtStart = pauses
         defer {
             isFetching = false
             if let throttle = pendingRefreshThrottle {
@@ -330,12 +329,7 @@ final class AppModel {
         guard !isAsleep, !isLocked else { return nil }
         await refreshIncidents(throttle: throttle)
         guard !isAsleep, !isLocked else { return nil }
-        // Found with Check now, the footer shows it while the popover is open: no notification.
-        // After a sleep or lock since Check now, the popover may be gone: an ordinary check.
-        let release = await updater.checkIfDue(manual: checkNow && pauses == pausesAtStart)
-        if let release, !(checkNow && pauses == pausesAtStart), settings.notificationsEnabled {
-            notifier.send(update: release)
-        }
+        // The fork updates through `fork-sync` and `Scripts/install.sh`: no release checks, pill or notification.
         guard !isAsleep, !isLocked else { return nil }
         if usageTask == nil {
             usageTask = Task {
