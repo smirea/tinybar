@@ -125,7 +125,7 @@ enum CodexAppServer {
 
     static func locateCodex() -> String? {
         let fm = FileManager.default
-        let candidates = Paths.cliDirectories(systemFirst: true).map { "\($0)/codex" } + [
+        let candidates = (Paths.shellPATH + Paths.cliDirectories(systemFirst: true)).map { "\($0)/codex" } + [
             "/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex",
             "/Applications/Codex.app/Contents/Resources/codex",
         ]
