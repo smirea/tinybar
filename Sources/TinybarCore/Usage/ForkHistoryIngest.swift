@@ -1,13 +1,13 @@
 import Foundation
 
-/// Counts Antigravity's history into the same daily rows as Claude Code's and Codex's logs
-/// (ADR 0017). Kept apart from `UsageStore.swift` so the daily rebase onto upstream stays clean;
-/// `ingestAll` calls in once.
+/// Counts Antigravity's history into the same daily rows as Claude Code's and Codex's logs, and
+/// `RemoteHosts`' Grok history through upstream's reader (ADR 0017). Kept apart from
+/// `UsageStore.swift` so the daily rebase onto upstream stays clean; `ingestAll` calls in once.
 extension UsageStore {
     /// `fork_cursor`: each read database's stamp. `fork_record`: what was counted for each response,
     /// so a later, fuller read of the same one adds only the difference. `fork_key`: every id a
-    /// response is known by. Stores from before upstream read Grok also have its rows here, and a
-    /// `cost_micros` column, both left unused.
+    /// response is known by. Stores from before upstream read Grok also have a `cost_micros` column,
+    /// left unused.
     static let forkHistorySchema = """
     CREATE TABLE IF NOT EXISTS fork_cursor (path TEXT PRIMARY KEY, stamp TEXT NOT NULL, offset INTEGER NOT NULL DEFAULT 0) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS fork_record (
@@ -19,38 +19,72 @@ extension UsageStore {
         input INTEGER NOT NULL,
         output INTEGER NOT NULL,
         cache_write INTEGER NOT NULL,
-        cache_read INTEGER NOT NULL
+        cache_read INTEGER NOT NULL,
+        machine TEXT NOT NULL DEFAULT ''
     );
     CREATE INDEX IF NOT EXISTS fork_record_day ON fork_record (day);
     CREATE TABLE IF NOT EXISTS fork_key (key TEXT PRIMARY KEY, record INTEGER NOT NULL) WITHOUT ROWID;
     """
 
-    /// Reads what changed since the last call. A database that can't be read is left for the next
-    /// one and doesn't stop the others. Returns the responses added.
+    /// Reads what changed since the last call, here and on `RemoteHosts`. A database that can't be
+    /// read is left for the next one and doesn't stop the others. Returns the responses added.
     @discardableResult
-    func ingestForkHistory(antigravityRoots: [URL] = AntigravityHistory.conversationRoots()) throws -> Int {
+    func ingestForkHistory(
+        antigravityRoots: [URL] = AntigravityHistory.conversationRoots(),
+        hosts: [String] = RemoteHosts.all) throws -> Int
+    {
         try db.exec(Self.forkHistorySchema)
         var added = 0
+        // Remote files are never in the watcher's changes, so each host's folder is listed every time.
+        for root in RemoteLogs.grokRoots(hosts) {
+            added += try ingestGrok(root: root, only: nil).recordsAdded
+        }
         for path in AntigravityHistory.databases(in: antigravityRoots) {
             guard let stamp = Self.stamp(path) else { continue }
             let key = Self.stampKey(stamp, Self.stamp(path + "-wal"))
             guard try forkCursor(path)?.stamp != key, let records = AntigravityHistory.read(database: path) else { continue }
             try db.transaction {
-                added += try count(records, provider: .gemini)
+                added += try count(records, provider: .gemini, machine: RemoteHosts.thisMac)
                 try saveForkCursor(path, stamp: key, offset: 0)
+            }
+        }
+        for host in hosts {
+            for database in RemoteLogs.antigravityDatabases(host) ?? [] {
+                let key = Self.stampKey(database.stamp, database.wal)
+                guard try forkCursor(database.path)?.stamp != key, let records = Self.readRemote(database) else { continue }
+                try db.transaction {
+                    added += try count(records, provider: .gemini, machine: host)
+                    try saveForkCursor(database.path, stamp: key, offset: 0)
+                }
             }
         }
         return added
     }
 
+    /// A remote conversation's usage, read from a snapshot copied here and removed after. It isn't
+    /// kept: a database that changed is copied whole again anyway.
+    private static func readRemote(_ database: RemoteLogs.RemoteDatabase) -> [HistoryRecord]? {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tinybar-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        // The file's name is the conversation's id, and its time stands in for a response's that has none.
+        let copy = dir.appendingPathComponent((database.path as NSString).lastPathComponent)
+        guard (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil,
+              (try? RemoteLogs.copyDatabase(database.path, to: copy)) != nil,
+              (try? FileManager.default.setAttributes(
+                  [.modificationDate: Date(timeIntervalSince1970: Double(database.stamp.mtime) / 1000)], ofItemAtPath: copy.path)) != nil
+        else { return nil }
+        return AntigravityHistory.read(database: copy.path)
+    }
+
     /// Adds each record, or what it holds beyond the copy already counted. Returns the new ones.
-    private func count(_ records: [HistoryRecord], provider: ProviderID) throws -> Int {
+    /// A response already counted on another machine, as a copied session holds it, stays with that one.
+    private func count(_ records: [HistoryRecord], provider: ProviderID, machine: String) throws -> Int {
         var added = 0
         for record in records {
             let quoted = record.keys.map { _ in "?" }.joined(separator: ", ")
             let existing = try db.run("SELECT record FROM fork_key WHERE key IN (\(quoted)) LIMIT 1", record.keys.map { .text($0) }).first?.first?.int
             if let id = existing, let row = try db.run(
-                "SELECT day, model, project, input, output, cache_write, cache_read FROM fork_record WHERE id = ?", [.int(id)]).first
+                "SELECT day, model, project, input, output, cache_write, cache_read, machine FROM fork_record WHERE id = ?", [.int(id)]).first
             {
                 let had = TokenCounts(input: row[3].int, output: row[4].int, cacheWrite: row[5].int, cacheRead: row[6].int)
                 let now = TokenCounts(
@@ -58,7 +92,7 @@ extension UsageStore {
                     cacheWrite: max(had.cacheWrite, record.tokens.cacheWrite), cacheRead: max(had.cacheRead, record.tokens.cacheRead))
                 if now != had {
                     try addTokens(day: row[0].text ?? "", provider: provider, model: row[1].text ?? "", project: row[2].text ?? "",
-                                  { var d = now; d += -had; return d }())
+                                  machine: row[7].text ?? RemoteHosts.thisMac, { var d = now; d += -had; return d }())
                     try db.run("""
                     UPDATE fork_record SET input = ?, output = ?, cache_write = ?, cache_read = ? WHERE id = ?
                     """, [.int(now.input), .int(now.output), .int(now.cacheWrite), .int(now.cacheRead), .int(id)])
@@ -70,13 +104,13 @@ extension UsageStore {
             let model = ModelName.normalize(record.model)
             let project = projects.project(for: record.cwd)
             try db.run("""
-            INSERT INTO fork_record (day, provider, model, project, input, output, cache_write, cache_read)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO fork_record (day, provider, model, project, input, output, cache_write, cache_read, machine)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, [.text(day), .text(provider.rawValue), .text(model), .text(project), .int(record.tokens.input), .int(record.tokens.output),
-                  .int(record.tokens.cacheWrite), .int(record.tokens.cacheRead)])
+                  .int(record.tokens.cacheWrite), .int(record.tokens.cacheRead), .text(machine)])
             guard let id = try db.run("SELECT last_insert_rowid()").first?.first?.int else { continue }
             for key in record.keys { try db.run("INSERT OR IGNORE INTO fork_key (key, record) VALUES (?, ?)", [.text(key), .int(id)]) }
-            try addTokens(day: day, provider: provider, model: model, project: project, record.tokens)
+            try addTokens(day: day, provider: provider, model: model, project: project, machine: machine, record.tokens)
             added += 1
         }
         return added

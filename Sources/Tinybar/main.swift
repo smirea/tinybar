@@ -1,4 +1,5 @@
 import AppKit
+import TinybarCore
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -15,6 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 HistoryImport.runChildIfRequested()
+Paths.adoptLoginShellPATH()
 MainActor.assumeIsolated { PopoverSnapshot.runIfRequested() }
 
 let app = NSApplication.shared
