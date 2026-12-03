@@ -1,6 +1,6 @@
 import Foundation
 
-/// Codex limits, read only through `codex app-server` (SPEC §4, ADR 0016). With `home`, the login
+/// Codex limits, read only through `codex app-server` (SPEC §4, fork ADR 3). With `home`, the login
 /// in that `CODEX_HOME` (SPEC §15).
 public struct CodexProvider: UsageProvider {
     public let id = ProviderID.codex
@@ -26,7 +26,7 @@ public struct CodexProvider: UsageProvider {
         try await CodexAppServer.fetch(home: home)
     }
 
-    /// Asks the Codex CLI to use one of this login's Banked Resets (ADR 0014).
+    /// Asks the Codex CLI to use one of this login's Banked Resets (fork ADR 1).
     public func useBankedReset(attempt: UUID = UUID()) async throws -> BankedResetOutcome {
         try await CodexAppServer.useBankedReset(home: home, attempt: attempt)
     }
