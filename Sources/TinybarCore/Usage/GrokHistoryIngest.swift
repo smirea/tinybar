@@ -48,10 +48,10 @@ extension UsageStore {
 
         var result = IngestResult(filesScanned: 0, bytesRead: 0, recordsAdded: 0)
         changed.sort { ($0.1.mtime, $0.0) < ($1.1.mtime, $1.0) }
-        for (index, (path, _)) in changed.enumerated() {
+        for (index, (path, walked)) in changed.enumerated() {
             do {
                 try db.transaction {
-                    if let read = try ingestGrokFile(path, root: root) {
+                    if let read = try ingestGrokFile(path, root: root, walked: walked) {
                         result.filesScanned += 1
                         result.bytesRead += read.bytes
                         result.recordsAdded += read.records
@@ -67,10 +67,11 @@ extension UsageStore {
 
     private typealias Spend = GrokHistory.Spend
 
-    private func ingestGrokFile(_ path: String, root: URL) throws -> (bytes: Int64, records: Int)? {
+    private func ingestGrokFile(_ path: String, root: URL, walked: FileStamp) throws -> (bytes: Int64, records: Int)? {
         // Check under the write lock in case an import advanced this cursor.
         let cursor = try grokCursor(path)
-        guard let stamp = Self.stamp(path), cursor?.stamp != stamp,
+        let machine = RemoteLogs.machine(of: path)
+        guard let stamp = RemoteLogs.isRemote(path) ? walked : Self.stamp(path), cursor?.stamp != stamp,
               let folders = GrokHistory.folders(of: path, under: root)
         else { return nil }
         let offset = cursor.flatMap {
@@ -103,7 +104,7 @@ extension UsageStore {
                     let deductions = try grokDeductions(turn: key)
                     for (model, spend) in turn.models {
                         if try countGrok(turn: key, session: session, millis: millis, day: day, model: model,
-                                         project: project, spend: spend, deductions: deductions) {
+                                         project: project, machine: machine, spend: spend, deductions: deductions) {
                             added += 1
                             changedSessions.insert(session)
                         }
@@ -152,13 +153,13 @@ extension UsageStore {
             guard let turn = row[0].text else { continue }
             let deductions = try grokDeductions(turn: turn).models
             let rows = try db.run("""
-            SELECT r.id, r.day, r.model, r.project, r.input, r.output, r.cache_write, r.cache_read, r.cost_ticks, k.gross
+            SELECT r.id, r.day, r.model, r.project, r.input, r.output, r.cache_write, r.cache_read, r.cost_ticks, k.gross, r.machine
             FROM grok_key AS k JOIN grok_record AS r ON r.id = k.record WHERE k.turn = ?
             """, [.text(turn)])
             for row in rows {
                 guard let day = row[1].text, let model = row[2].text, let project = row[3].text,
                       let gross = Self.grokGross(row[9]) else { continue }
-                try updateGrok(row[0], day: day, model: model, project: project,
+                try updateGrok(row[0], day: day, model: model, project: project, machine: row[10].text ?? RemoteHosts.thisMac,
                                old: Spend(row[4...8]), new: gross.subtracting(deductions[model]))
             }
         }
@@ -166,12 +167,12 @@ extension UsageStore {
 
     /// A fork preserves the prompt and timestamp, even though its session ID changes.
     private func countGrok(
-        turn: String, session: String, millis: Int64, day: String, model: String, project: String, spend: Spend,
+        turn: String, session: String, millis: Int64, day: String, model: String, project: String, machine: String, spend: Spend,
         deductions: (folded: Bool, models: [String: Spend])
     ) throws -> Bool {
         let key = SQLiteDB.Value.text(turn + ":" + model)
         let table = """
-        SELECT r.id, r.day, r.project, r.input, r.output, r.cache_write, r.cache_read, r.cost_ticks, k.gross
+        SELECT r.id, r.day, r.project, r.input, r.output, r.cache_write, r.cache_read, r.cost_ticks, k.gross, r.machine
         FROM grok_key AS k JOIN grok_record AS r ON r.id = k.record WHERE k.key = ?
         """
         if let row = try db.run(table, [key]).first {
@@ -184,31 +185,32 @@ extension UsageStore {
             if grossChanged {
                 try db.run("UPDATE grok_key SET gross = ? WHERE key = ?", [try Self.grokGrossValue(gross), key])
             }
-            try updateGrok(row[0], day: row[1].text ?? day, model: model, project: row[2].text ?? project, old: previous, new: net)
+            try updateGrok(row[0], day: row[1].text ?? day, model: model, project: row[2].text ?? project,
+                           machine: row[9].text ?? machine, old: previous, new: net)
         } else {
             let net = spend.subtracting(deductions.models[model])
-            try db.run("INSERT INTO grok_record (day, model, project, input, output, cache_write, cache_read, cost_ticks) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                       [.text(day), .text(model), .text(project)] + net.bindings)
+            try db.run("INSERT INTO grok_record (day, model, project, input, output, cache_write, cache_read, cost_ticks, machine) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                       [.text(day), .text(model), .text(project)] + net.bindings + [.text(machine)])
             try db.run("INSERT INTO grok_key (key, record, turn, session, millis, gross) VALUES (?, last_insert_rowid(), ?, ?, ?, ?)",
                        [key, .text(turn), .text(session), .int(millis), try Self.grokGrossValue(deductions.folded ? spend : nil)])
-            if !net.tokens.isZero { try addTokens(day: day, provider: .grok, model: model, project: project, net.tokens) }
+            if !net.tokens.isZero { try addTokens(day: day, provider: .grok, model: model, project: project, machine: machine, net.tokens) }
         }
         return true
     }
 
-    private func updateGrok(_ id: SQLiteDB.Value, day: String, model: String, project: String, old: Spend, new: Spend) throws {
+    private func updateGrok(_ id: SQLiteDB.Value, day: String, model: String, project: String, machine: String, old: Spend, new: Spend) throws {
         guard old != new else { return }
         if old.tokens != new.tokens {
             var delta = new.tokens
             delta += -old.tokens
-            try addDaily(day: day, provider: .grok, model: model, project: project, delta)
-            if let band = ContextBand.of(old.tokens) { try addLong(day: day, provider: .grok, model: model, project: project, band: band, -old.tokens) }
-            if let band = ContextBand.of(new.tokens) { try addLong(day: day, provider: .grok, model: model, project: project, band: band, new.tokens) }
+            try addDaily(day: day, provider: .grok, model: model, project: project, machine: machine, delta)
+            if let band = ContextBand.of(old.tokens) { try addLong(day: day, provider: .grok, model: model, project: project, machine: machine, band: band, -old.tokens) }
+            if let band = ContextBand.of(new.tokens) { try addLong(day: day, provider: .grok, model: model, project: project, machine: machine, band: band, new.tokens) }
             if new.tokens.isZero {
                 try db.run("""
-                DELETE FROM daily_usage WHERE day = ? AND provider = 'grok' AND model = ? AND project = ?
+                DELETE FROM daily_usage WHERE day = ? AND provider = 'grok' AND model = ? AND project = ? AND machine = ?
                 AND input = 0 AND output = 0 AND cache_write = 0 AND cache_read = 0
-                """, [.text(day), .text(model), .text(project)])
+                """, [.text(day), .text(model), .text(project), .text(machine)])
             }
         }
         try db.run("UPDATE grok_record SET input = ?, output = ?, cache_write = ?, cache_read = ?, cost_ticks = ? WHERE id = ?",
@@ -228,17 +230,18 @@ extension UsageStore {
         let day: String
         let model: String
         let project: String
+        let machine: String
     }
 
     func grokReportedCosts(since: String) throws -> [GrokDay: (known: Double?, partial: Bool)] {
         let rows = try db.run("""
-        SELECT day, model, project, sum(cost_ticks), count(cost_ticks) < count(*)
+        SELECT day, model, project, sum(cost_ticks), count(cost_ticks) < count(*), machine
         FROM grok_record WHERE day >= ? AND (input > 0 OR output > 0 OR cache_write > 0 OR cache_read > 0)
-        GROUP BY day, model, project
+        GROUP BY day, model, project, machine
         """, [.text(since)])
         return Dictionary(uniqueKeysWithValues: rows.compactMap { row in
-            guard let day = row[0].text, let model = row[1].text, let project = row[2].text else { return nil }
-            let key = GrokDay(day: day, model: model, project: project)
+            guard let day = row[0].text, let model = row[1].text, let project = row[2].text, let machine = row[5].text else { return nil }
+            let key = GrokDay(day: day, model: model, project: project, machine: machine)
             let cost = row[3].optionalInt.map { Double($0) / GrokHistory.ticksPerDollar }
             return (key, (cost, row[4].int != 0))
         })

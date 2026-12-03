@@ -62,8 +62,7 @@ enum ClaudeCLIUsage {
         process.arguments = arguments
         process.currentDirectoryURL = FileManager.default.temporaryDirectory
         var env = ProcessInfo.processInfo.environment
-        // GUI apps get a minimal PATH; an npm-installed CLI is a node script.
-        env["PATH"] = (Paths.cliDirectories() + ["/usr/bin", "/bin", env["PATH"] ?? ""]).joined(separator: ":")
+        env["PATH"] = Paths.cliPATH(inherited: env["PATH"])
         if let folder { env["CLAUDE_CONFIG_DIR"] = folder.path }
         env["ENABLE_CLAUDEAI_MCP_SERVERS"] = "false"
         env["CLAUDE_CODE_AUTO_CONNECT_IDE"] = "0"

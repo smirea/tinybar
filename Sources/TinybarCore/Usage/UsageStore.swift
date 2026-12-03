@@ -42,12 +42,13 @@ public struct DailyStat: Sendable, Hashable {
 public actor UsageStore {
     let db: SQLiteDB
     let projects = ProjectResolver()
-    private static let schemaVersion: Int64 = 11
+    private static let schemaVersion: Int64 = 10
 
     public init(path: URL = Paths.appSupport.appendingPathComponent("usage.sqlite")) throws {
         let db = try SQLiteDB(path: path.path)
         try db.transaction {
             try Self.migrate(db)
+            try Self.migrateFork(db)
             try Self.armBackfill(db, key: "stats_backfill")
             try Self.armBackfill(db, key: "long_context_backfill", codexOnly: true)
         }
@@ -57,50 +58,10 @@ public actor UsageStore {
     private static func migrate(_ db: SQLiteDB) throws {
         let version = try db.run("PRAGMA user_version").first?.first?.int ?? 0
         guard version < schemaVersion else { return }
-        if version < 9 { try migrateToNine(db, from: version) }
-        // Upstream's 10 added Grok's tables and the fork's 10 the machine columns; 11 has both.
-        try db.exec(grokHistorySchema)
-        if try !db.run("SELECT 1 FROM sqlite_master WHERE name = 'fork_record'").isEmpty {
-            // The fork read Grok itself before upstream did. Its rows are all Grok has here, so they
-            // go, and upstream's reader counts the logs again from the start.
-            try db.exec("""
-            DELETE FROM daily_usage WHERE provider = 'grok';
-            DELETE FROM daily_long_context WHERE provider = 'grok';
-            DELETE FROM fork_key WHERE record IN (SELECT id FROM fork_record WHERE provider = 'grok');
-            DELETE FROM fork_record WHERE provider = 'grok';
-            DELETE FROM fork_cursor WHERE path LIKE '%/updates.jsonl';
-            """)
+        if version == 9 {
+            try db.exec(grokHistorySchema + "PRAGMA user_version = \(schemaVersion);")
+            return
         }
-        if try !db.run("PRAGMA table_info(claude_message)").contains(where: { $0[1].text == "machine" }) {
-            try db.exec("ALTER TABLE claude_message ADD COLUMN machine TEXT NOT NULL DEFAULT ''")
-        }
-        if try !db.run("PRAGMA table_info(daily_usage)").contains(where: { $0[1].text == "machine" }) {
-            // Keeps which machine each row's logs are on (`RemoteHosts`). Rows so far say this Mac
-            // until `assignMachines` reads the other machines' logs again.
-            try db.exec("""
-            ALTER TABLE daily_usage RENAME TO daily_usage_old;
-            ALTER TABLE daily_long_context RENAME TO daily_long_context_old;
-            \(dailyUsageSchema)
-            \(longContextSchema)
-            INSERT INTO daily_usage (day, provider, model, project, input, output, cache_write, cache_read)
-            SELECT day, provider, model, project, input, output, cache_write, cache_read FROM daily_usage_old;
-            INSERT INTO daily_long_context (day, provider, model, project, band, input, output, cache_write, cache_read)
-            SELECT day, provider, model, project, band, input, output, cache_write, cache_read FROM daily_long_context_old;
-            DROP TABLE daily_usage_old;
-            DROP TABLE daily_long_context_old;
-            INSERT OR IGNORE INTO meta (key, value)
-            SELECT 'machines_limit:' || path, CAST(offset AS TEXT) FROM file_cursor WHERE path LIKE '\(RemoteLogs.prefix)%';
-            """)
-        }
-        try db.exec("""
-        INSERT OR REPLACE INTO meta (key, value)
-        SELECT 'machines', 'done' WHERE NOT EXISTS (SELECT 1 FROM meta WHERE key GLOB 'machines_limit:*');
-        PRAGMA user_version = \(schemaVersion);
-        """)
-    }
-
-    private static func migrateToNine(_ db: SQLiteDB, from version: Int64) throws {
-        let schemaVersion = 9
         if version == 7 || version == 8 {
             // 0.9.0 keeps readings per Account. The ones so far can mix Accounts, so they stay
             // unclaimed (SPEC §14).
@@ -162,7 +123,17 @@ public actor UsageStore {
         try db.exec(claudeMessageSchema + statSchema + longContextSchema)
         try db.exec("""
         INSERT OR REPLACE INTO meta (key, value) VALUES ('long_context_backfill', 'done'), ('opencode_import', 'done');
-        \(dailyUsageSchema)
+        CREATE TABLE IF NOT EXISTS daily_usage (
+            day TEXT NOT NULL,
+            provider TEXT NOT NULL,
+            model TEXT NOT NULL,
+            project TEXT NOT NULL,
+            input INTEGER NOT NULL DEFAULT 0,
+            output INTEGER NOT NULL DEFAULT 0,
+            cache_write INTEGER NOT NULL DEFAULT 0,
+            cache_read INTEGER NOT NULL DEFAULT 0,
+            PRIMARY KEY (day, provider, model, project)
+        ) WITHOUT ROWID;
         CREATE TABLE IF NOT EXISTS file_cursor (
             path TEXT PRIMARY KEY,
             provider TEXT NOT NULL,
@@ -176,24 +147,8 @@ public actor UsageStore {
         """)
     }
 
-    /// `machine` is a `RemoteHosts` host, or empty for this Mac.
-    private static let dailyUsageSchema = """
-    CREATE TABLE IF NOT EXISTS daily_usage (
-        day TEXT NOT NULL,
-        provider TEXT NOT NULL,
-        model TEXT NOT NULL,
-        project TEXT NOT NULL,
-        machine TEXT NOT NULL DEFAULT '',
-        input INTEGER NOT NULL DEFAULT 0,
-        output INTEGER NOT NULL DEFAULT 0,
-        cache_write INTEGER NOT NULL DEFAULT 0,
-        cache_read INTEGER NOT NULL DEFAULT 0,
-        PRIMARY KEY (day, provider, model, project, machine)
-    ) WITHOUT ROWID;
-    """
-
     /// The tokens of long requests (SPEC §10), a subset of `daily_usage` by Context Band.
-    private static let longContextSchema = """
+    static let longContextSchema = """
     CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS daily_long_context (
         day TEXT NOT NULL,
@@ -961,7 +916,7 @@ public actor UsageStore {
         return try db.run(sql, params).compactMap { r in
             guard let provider = r[1].text.flatMap(ProviderID.init(rawValue:)) else { return nil }
             let key = key(r)
-            let cost = provider == .grok ? reported[GrokDay(day: key.day, model: key.model, project: key.project)] : nil
+            let cost = provider == .grok ? reported[GrokDay(day: key.day, model: key.model, project: key.project, machine: key.machine)] : nil
             return DailyUsage(
                 day: key.day,
                 provider: provider,

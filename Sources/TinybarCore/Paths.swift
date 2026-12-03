@@ -22,21 +22,19 @@ public enum Paths {
         cliHome("CODEX_HOME", default: ".codex", env: env)
     }
 
-    /// The login shell's PATH first, so the CLI found is the one the user runs in a terminal (as T3
-    /// Code reads it), then common CLI install folders. Codex and child process PATHs put system
-    /// installs first among those.
+    /// Common CLI install folders. Codex and child process PATHs put system installs first.
     static func cliDirectories(home: URL = Paths.home, systemFirst: Bool = false) -> [String] {
         let local = [home.appendingPathComponent(".local/bin").path]
         let system = ["/opt/homebrew/bin", "/usr/local/bin"]
         let preferred = systemFirst ? system + local : local + system
         let additional = [".bun/bin", ".volta/bin", "bin"].map { home.appendingPathComponent($0).path }
-        var seen = Set<String>()
-        return (shellPATH + preferred + additional).filter { seen.insert($0).inserted }
+        return preferred + additional
     }
 
-    /// Find a CLI by its install location, since GUI apps get a minimal PATH.
+    /// Find a CLI by its install location, since GUI apps get a minimal PATH. The login shell's PATH
+    /// comes first, so the CLI found is the one the user runs in a terminal, as T3 Code finds it.
     static func locateCLI(_ name: String, home: URL = Paths.home) -> String? {
-        let candidates = cliDirectories(home: home).map { "\($0)/\(name)" }
+        let candidates = (shellPATH + cliDirectories(home: home)).map { "\($0)/\(name)" }
         return candidates.first { FileManager.default.isExecutableFile(atPath: $0) }
     }
 
@@ -49,7 +47,7 @@ public enum Paths {
 
     /// Read once: an interactive login shell (`-ilc`), since version managers often extend PATH only
     /// in `.zshrc`. Markers skip anything the shell's startup files print.
-    private static let shellPATH: [String] = {
+    static let shellPATH: [String] = {
         let shell = ProcessInfo.processInfo.environment["SHELL"].flatMap { $0.hasPrefix("/") ? $0 : nil } ?? "/bin/zsh"
         let marker = "__TINYBAR_PATH__"
         guard let output = ChildProcess.output(of: shell, ["-ilc", "printf '\(marker)%s\(marker)' \"$PATH\""], timeout: 10),
@@ -57,6 +55,13 @@ public enum Paths {
         else { return [] }
         return output[start.upperBound..<end.lowerBound].split(separator: ":").map(String.init).filter { $0.hasPrefix("/") }
     }()
+
+    /// Adds the login shell's PATH to this process's, which `cliPATH` passes on, so a CLI that is a
+    /// node script finds the node a terminal would. Called once at launch.
+    public static func adoptLoginShellPATH() {
+        let inherited = ProcessInfo.processInfo.environment["PATH"].map { [$0] } ?? []
+        setenv("PATH", (shellPATH + inherited).joined(separator: ":"), 1)
+    }
 
     /// OpenCode's data directory: `XDG_DATA_HOME` if absolute, as OpenCode reads it, else `~/.local/share`.
     public static func openCodeData(env: [String: String] = ProcessInfo.processInfo.environment) -> URL {
