@@ -60,6 +60,17 @@ public actor UsageStore {
         if version < 9 { try migrateToNine(db, from: version) }
         // Upstream's 10 added Grok's tables and the fork's 10 the machine columns; 11 has both.
         try db.exec(grokHistorySchema)
+        if try !db.run("SELECT 1 FROM sqlite_master WHERE name = 'fork_record'").isEmpty {
+            // The fork read Grok itself before upstream did. Its rows are all Grok has here, so they
+            // go, and upstream's reader counts the logs again from the start.
+            try db.exec("""
+            DELETE FROM daily_usage WHERE provider = 'grok';
+            DELETE FROM daily_long_context WHERE provider = 'grok';
+            DELETE FROM fork_key WHERE record IN (SELECT id FROM fork_record WHERE provider = 'grok');
+            DELETE FROM fork_record WHERE provider = 'grok';
+            DELETE FROM fork_cursor WHERE path LIKE '%/updates.jsonl';
+            """)
+        }
         if try !db.run("PRAGMA table_info(claude_message)").contains(where: { $0[1].text == "machine" }) {
             try db.exec("ALTER TABLE claude_message ADD COLUMN machine TEXT NOT NULL DEFAULT ''")
         }
@@ -316,6 +327,7 @@ public actor UsageStore {
         }
         // A store from before OpenCode reads its history once in the child process first.
         if try hasCompletedOpenCodeImport() { total.recordsAdded += try ingestOpenCode() }
+        total.recordsAdded += (try? ingestForkHistory()) ?? 0
         try pruneClaudeMessagesDaily()
         return total
     }

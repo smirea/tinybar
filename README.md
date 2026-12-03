@@ -70,11 +70,11 @@ and add `--zap` to also delete your history and settings.
 - **Outages.** When Claude Code, Codex, Cursor, OpenCode Go, Copilot or grok.com report trouble on their status page, the ring gets
   an orange or red light, and the subscription's page links to the incident.
 - **Token history and cost.** Today, 7 days and 30 days from your Claude Code, Codex and Grok CLI
-  logs and your OpenCode Go use, by model and project. Grok uses the cost its CLI logs, and the
+  logs, Antigravity's conversations and your OpenCode Go use, by model and project. Grok uses the cost its CLI logs, and the
   others use [models.dev](https://models.dev) API rates. Tinybar keeps daily totals in a local
-  database, so they survive Claude Code deleting transcripts after 30 days. Gemini, Cursor and
-  Copilot show limits only.
-- **Stats.** A separate window with token totals for all four providers, plus agent hours, tool
+  database, so they survive Claude Code deleting transcripts after 30 days. Cursor and Copilot
+  show limits only.
+- **Stats.** A separate window with token totals for every provider, plus agent hours, tool
   calls, lines added, commands and languages from Claude Code and Codex. **Plans** compares what
   Claude and Codex get you at API prices and how their models score on
   [Artificial Analysis](https://artificialanalysis.ai). **Copy image** puts a card on your clipboard.
@@ -102,7 +102,7 @@ the CLI can't renew expires, the card turns stale until you run `claude`, `codex
 | -------- | ----- | ----------- | ------------- |
 | Claude | Claude Code's own (`claude` in SDK mode) | `claude`'s `get_usage` | `~/.claude/projects` |
 | Codex | the Codex CLI's own (`~/.codex/auth.json`) | a read-only `codex app-server` | `~/.codex/sessions`, `~/.codex/archived_sessions` |
-| Gemini | none | `agy -p /usage`, Antigravity CLI's own report | none |
+| Gemini | none | `agy -p /usage`, Antigravity CLI's own report | Antigravity's `conversations/*.db` |
 | Cursor | Cursor.app's `state.vscdb`, else your browser's `cursor.com` cookie | `cursor.com/api/usage-summary` | none |
 | OpenCode Go | OpenCode's `~/.local/share/opencode/opencode.db` or `auth.json` | `opencode.ai/zen/go/v1/usage` | `opencode.db`, Go subscription only |
 | Copilot | The Copilot CLI's user through `gh` or `~/.copilot/config.json`, or `~/.config/github-copilot` | `api.github.com/copilot_internal/user` | none |
