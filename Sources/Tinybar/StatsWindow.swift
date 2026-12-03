@@ -635,8 +635,8 @@ struct TokensHero: View {
                 }
             }
             HStack(spacing: 14) {
-                ForEach(ProviderID.allCases, id: \.self) { id in
-                    if let t = summary.tokensByProvider[id], t > 0 {
+                ForEach(summary.tokensByProvider.filter { $0.value > 0 }.sorted { $0.value > $1.value }.map(\.key), id: \.self) { id in
+                    if let t = summary.tokensByProvider[id] {
                         HStack(spacing: 5) {
                             Circle().fill(palette.color(id)).frame(width: 7, height: 7)
                             Text("\(id.displayName) \(StatsText.percent(Double(t) / Double(max(summary.tokens, 1))))")
