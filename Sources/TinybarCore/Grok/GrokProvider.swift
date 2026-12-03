@@ -2,7 +2,7 @@ import Foundation
 
 /// Grok limits, with the login `grok login` keeps. Only the CLI ever renews it: a refresh token can
 /// be used once, so doing that here could sign the user out (ADR 0001, ADR 0012). Its logins last
-/// six hours, so an expired one asks the CLI to renew itself (ADR 0015).
+/// six hours, so an expired one asks the CLI to renew itself (fork ADR 2).
 public struct GrokProvider: UsageProvider {
     public let id = ProviderID.grok
     private let logins: GrokLogins

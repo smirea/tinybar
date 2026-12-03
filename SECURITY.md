@@ -46,7 +46,7 @@ Tinybar handles credentials it doesn't own, so these are the areas of particular
   changes account state, is a bug.
 - **Child processes.** `codex -s read-only -a never app-server` for Codex limits,
   `claude --input-format stream-json` with no settings, hooks or MCP servers, answering only `initialize` and
-  `get_usage`, for Claude limits (ADR 0016), `$SHELL -ilc` once to read the PATH CLIs are found on,
+  `get_usage`, for Claude limits (fork ADR 3), `$SHELL -ilc` once to read the PATH CLIs are found on,
   `agy -p /usage --output-format json` (in an empty temporary directory) for Gemini,
   `cswap list --json` for claude-swap's accounts (only if turned on in Settings; it holds its own
   tokens and may renew idle logins itself),

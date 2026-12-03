@@ -1,7 +1,7 @@
 import Foundation
 
 /// Counts Antigravity's history into the same daily rows as Claude Code's and Codex's logs, and
-/// `RemoteHosts`' Grok history through upstream's reader (ADR 0017). Kept apart from
+/// `RemoteHosts`' Grok history through upstream's reader (fork ADR 4). Kept apart from
 /// `UsageStore.swift` so the daily rebase onto upstream stays clean; `ingestAll` calls in once.
 extension UsageStore {
     /// `fork_cursor`: each read database's stamp. `fork_record`: what was counted for each response,

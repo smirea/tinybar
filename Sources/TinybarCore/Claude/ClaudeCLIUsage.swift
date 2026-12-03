@@ -1,7 +1,7 @@
 import Foundation
 
 /// A short-lived `claude` in its SDK mode (stream-json over stdio), asked for usage and then killed,
-/// as T3 Code reads Claude limits (ADR 0016). Claude Code settles its own login before it reads
+/// as T3 Code reads Claude limits (fork ADR 3). Claude Code settles its own login before it reads
 /// usage, refreshing and saving an expired one, so Tinybar never touches a token. No prompt is ever
 /// sent, so nothing reaches a model.
 enum ClaudeCLIUsage {

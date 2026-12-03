@@ -1,6 +1,6 @@
 import Foundation
 
-/// Claude limits, read only through Claude Code itself (SPEC §4, ADR 0016). With `folder`, the login
+/// Claude limits, read only through Claude Code itself (SPEC §4, fork ADR 3). With `folder`, the login
 /// in that config folder (SPEC §15).
 public struct ClaudeProvider: UsageProvider {
     public let id = ProviderID.claude

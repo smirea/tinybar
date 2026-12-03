@@ -2,7 +2,7 @@ import Foundation
 
 /// A short-lived `codex app-server` (sandboxed read-only, no approvals), asked one JSON-RPC
 /// question and then terminated. Lets the CLI use and refresh its own login: the only source for
-/// limits, as in T3 Code (ADR 0016), and the only way Tinybar uses a Banked Reset (ADR 0014).
+/// limits, as in T3 Code (fork ADR 3), and the only way Tinybar uses a Banked Reset (fork ADR 1).
 enum CodexAppServer {
     struct Response: Decodable {
         var rateLimits: Snapshot

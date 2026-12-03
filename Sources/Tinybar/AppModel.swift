@@ -802,7 +802,7 @@ final class AppModel {
 
     // MARK: Banked Resets
 
-    /// Uses one of an Account's Banked Resets through its own Codex CLI login (ADR 0014), then
+    /// Uses one of an Account's Banked Resets through its own Codex CLI login (fork ADR 1), then
     /// reads the limits again. Nil where no CLI login of Tinybar's own holds that Account.
     func bankedResetAction(for account: Account?) -> (() async throws -> BankedResetOutcome)? {
         guard let account, let login = codexLogin(of: account) else { return nil }

@@ -127,7 +127,7 @@ extension WindowKind {
     }
 }
 
-/// A saved reset (see CONTEXT.md: Banked Reset). Only Codex's can be used from Tinybar (ADR 0014).
+/// A saved reset (see CONTEXT.md: Banked Reset). Only Codex's can be used from Tinybar (fork ADR 1).
 public struct BankedReset: Codable, Sendable, Hashable, Identifiable {
     public var id: String
     public var title: String?

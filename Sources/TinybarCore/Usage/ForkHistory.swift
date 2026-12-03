@@ -2,7 +2,7 @@ import Foundation
 import SQLite3
 
 /// One response's usage from a history the upstream app doesn't read: Antigravity's conversation
-/// databases, read as T3 Code reads them (ADR 0017).
+/// databases, read as T3 Code reads them (fork ADR 4).
 struct HistoryRecord: Sendable {
     /// Every id the response is known by. Any one shared means the same response: Antigravity
     /// files a call under its step and its generation, and either can come first.
