@@ -4,7 +4,7 @@ import SQLite3
 @testable import TinybarCore
 import Testing
 
-// MARK: Gemini (agy /usage report)
+// MARK: Gemini (agy usage report)
 
 private let agyReport = #"""
 {"conversation_id":"","status":"SUCCESS","response":"…","command":{"name":"usage","data":{"groups":[
@@ -13,7 +13,7 @@ private let agyReport = #"""
   {"id":"gemini-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0.25,"reset_time":"2026-09-30T16:50:26Z"}]},
  {"name":"Claude and GPT models","buckets":[
   {"id":"3p-weekly","name":"Weekly Limit Remaining","window":"weekly","remaining_fraction":1,"reset_time":"2026-10-07T11:50:26Z"},
-  {"id":"3p-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0.5}]}]}}}
+  {"id":"3p-5h","name":"Five Hour Limit Remaining","window":"5h","remaining_fraction":0.5,"reset_time":"1970-01-01T00:00:00Z"}]}]}}}
 """#
 
 @Test func mapsAntigravityUsageReport() throws {
@@ -33,6 +33,8 @@ private let agyReport = #"""
     let signedOut = #"{"status":"ERROR","response":"Please sign in to continue"}"#
     #expect(throws: ProviderError.loginExpired) { try AntigravityCLI.snapshot(fromUsageReport: Data(signedOut.utf8)) }
     #expect(throws: ProviderError.self) { try AntigravityCLI.snapshot(fromUsageReport: Data("not json".utf8)) }
+    let stderr = "Error: Please sign in to view account usage. Launch the CLI without arguments to sign in.\n"
+    #expect(AntigravityCLI.failure(stderr: stderr) == .loginExpired)
 }
 
 // MARK: Cursor (usage-summary)

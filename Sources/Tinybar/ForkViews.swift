@@ -146,6 +146,8 @@ private struct BarsWindowRow: View {
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .lineLimit(1)
+                // The window ("5-hour", "Weekly") ends the title, so a long model prefix gives way first.
+                .truncationMode(.middle)
                 .frame(width: 78, alignment: .leading)
             PaceBar(
                 fraction: window.remainingPercent / 100, provider: provider,

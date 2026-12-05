@@ -102,7 +102,7 @@ the CLI can't renew expires, the card turns stale until you run `claude`, `codex
 | -------- | ----- | ----------- | ------------- |
 | Claude | Claude Code's own (`claude` in SDK mode) | `claude`'s `get_usage` | `~/.claude/projects` |
 | Codex | the Codex CLI's own (`~/.codex/auth.json`) | a read-only `codex app-server` | `~/.codex/sessions`, `~/.codex/archived_sessions` |
-| Gemini | none | `agy -p /usage`, Antigravity CLI's own report | Antigravity's `conversations/*.db` |
+| Gemini | none | `agy usage --json`, Antigravity CLI's own report | Antigravity's `conversations/*.db` |
 | Cursor | Cursor.app's `state.vscdb`, else your browser's `cursor.com` cookie | `cursor.com/api/usage-summary` | none |
 | OpenCode Go | OpenCode's `~/.local/share/opencode/opencode.db` or `auth.json` | `opencode.ai/zen/go/v1/usage` | `opencode.db`, Go subscription only |
 | Copilot | The Copilot CLI's user through `gh` or `~/.copilot/config.json`, or `~/.config/github-copilot` | `api.github.com/copilot_internal/user` | none |
