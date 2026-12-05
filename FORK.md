@@ -12,6 +12,8 @@ Antigravity usage of other machines, read over SSH.
   stays clean. The fork's columns are added by `ForkSchema.swift` after upstream's migrations, on upstream's schema version.
 
 The Codex card can also use a banked reset, through `codex app-server` ([fork ADR 1](docs/adr/fork-1-using-codex-banked-resets.md)).
+Antigravity limits come from `agy usage --json`, the probe T3 Code reads since 0.1.14, instead of `agy -p /usage`;
+an unused bucket's 1970 reset counts as not started (`Gemini/GeminiProvider.swift`).
 An expired Grok login is renewed by running `grok models` ([fork ADR 2](docs/adr/fork-2-grok-renewed-through-its-cli.md)).
 Claude and Codex limits come only through their CLIs, as T3 Code reads them: `claude` in SDK mode and `codex app-server`.
 The CLIs renew their own logins, so those cards don't go stale; the token reads and browser fallback are gone, and the
