@@ -325,6 +325,68 @@ struct OverviewBarsSection: View {
     }
 }
 
+/// Shown above the Usage platter when any model in the selected range has no API price, naming
+/// the missing models and letting the user refresh models.dev prices right away.
+struct UnpricedModelsNotice: View {
+    let models: [String]
+    let model: AppModel
+    @State private var refreshResult: Bool?
+
+    var body: some View {
+        let shown = models.prefix(3).joined(separator: ", ")
+        let overflow = models.count > 3 ? " +\(models.count - 3) more" : ""
+        let list = shown + overflow
+
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("No pricing for \(list)")
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(subtitle)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+            Button {
+                Task {
+                    refreshResult = await model.refreshPrices()
+                }
+            } label: {
+                if model.isRefreshingPrices {
+                    ProgressView().controlSize(.mini).scaleEffect(0.8).frame(width: 44, height: 18)
+                } else {
+                    Text("Update")
+                        .font(.system(size: 11, weight: .semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .background(.orange.opacity(0.18), in: Capsule())
+                }
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(.orange)
+            .disabled(model.isRefreshingPrices)
+            .help("Fetch the latest prices from models.dev now")
+        }
+        .onChange(of: models) { refreshResult = nil }
+        .font(.system(size: 12))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(.orange.opacity(0.1), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+    }
+
+    private var subtitle: String {
+        switch refreshResult {
+        case true:
+            "Still missing on models.dev — update model pricing in Tinybar."
+        case false:
+            "Couldn't reach models.dev. Try again later."
+        case nil:
+            "Update pricing to include \(models.count == 1 ? "it" : "them") in totals."
+        }
+    }
+}
+
 extension [LimitWindow] {
     /// The account-wide weekly limit leads the bars; the rest keep the provider's order.
     var weeklyFirst: [LimitWindow] {

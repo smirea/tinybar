@@ -173,13 +173,16 @@ public actor PricingService {
         return loaded
     }
 
-    /// Refreshes if the cache is older than `maxAge`. Failures keep the cached table.
+    /// Refreshes if the cache is older than `maxAge` (or immediately when `force` is true).
+    /// Failures keep the cached table.
     @discardableResult
-    public func refreshIfNeeded(maxAge: TimeInterval = 24 * 3600) async -> PriceTable {
+    public func refreshIfNeeded(maxAge: TimeInterval = 24 * 3600, force: Bool = false) async -> PriceTable {
         let cached = current()
         let now = Date()
-        if let at = cached.fetchedAt, now.timeIntervalSince(at) < maxAge { return cached }
-        if let at = lastAttempt, now.timeIntervalSince(at) < maxAge { return cached }
+        if !force {
+            if let at = cached.fetchedAt, now.timeIntervalSince(at) < maxAge { return cached }
+            if let at = lastAttempt, now.timeIntervalSince(at) < maxAge { return cached }
+        }
         lastAttempt = now
         saveCache(cached)
         do {
@@ -245,12 +248,16 @@ public actor PricingService {
 
 extension PriceTable {
     /// Antigravity runs Gemini, Claude and GPT models: each is priced from its maker's table. Its
-    /// names drop Google's `-preview` and add a thinking level, which shares the base model's price.
+    /// names drop Google's `-preview` and add thinking/variant suffixes (`-high`, `-tiered`,
+    /// `-trial`) that share the base model's price unless listed directly.
     func antigravityPrice(_ model: String) -> ModelPrice? {
-        let base = ModelName.normalize(model).replacingOccurrences(of: #"-(low|medium|high|thinking)$"#, with: "", options: .regularExpression)
+        let normalized = ModelName.normalize(model)
+        let base = normalized.replacingOccurrences(
+            of: #"(?:-(?:low|medium|high|xhigh|thinking|tiered|trial))+$"#,
+            with: "", options: .regularExpression)
         let maker: ProviderID = base.hasPrefix("claude-") ? .claude : base.hasPrefix("gpt-") ? .codex : .gemini
         guard let table = prices[maker] else { return nil }
-        for candidate in [base, base + "-preview"] {
+        for candidate in [normalized, base, base + "-preview"] {
             if let p = table[candidate] { return p }
         }
         return nil

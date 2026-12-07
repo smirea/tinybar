@@ -67,6 +67,7 @@ final class AppModel {
     private var lastStatusCheck: Date?
     private(set) var importProgress: Double?
     private(set) var lastUpdated: Date?
+    private(set) var isRefreshingPrices = false
     var isRefreshing: Bool { isFetching || usageTask != nil }
     private var isFetching = false
     private var usageTask: Task<Void, Never>?
@@ -697,6 +698,19 @@ final class AppModel {
         }
     }
 
+    /// Forces a fresh models.dev fetch and recomputes summaries; returns whether the fetch succeeded.
+    @discardableResult
+    func refreshPrices() async -> Bool {
+        guard !isRefreshingPrices else { return false }
+        isRefreshingPrices = true
+        defer { isRefreshingPrices = false }
+        let before = prices.fetchedAt
+        prices = await pricing.refreshIfNeeded(force: true)
+        rebuildUsage()
+        if let store { await refreshPlanValues(store) }
+        return prices.fetchedAt != nil && prices.fetchedAt != before
+    }
+
     /// Recomputes summaries from the in-memory 30-day rows (a few thousand at most), so opening
     /// a detail view needs no database access.
     private func rebuildUsage() {
@@ -912,6 +926,18 @@ final class AppModel {
     func refreshUsageForSnapshot() async {
         await refreshUsage()
         lastUpdated = Date()
+    }
+
+    func showUnpricedForSnapshot(_ modelName: String) {
+        if var sample = usageRows.first {
+            sample.day = DayKey.string(for: Date())
+            sample.provider = .gemini
+            sample.model = modelName
+            sample.machine = RemoteHosts.thisMac
+            sample.tokens = TokenCounts(input: 40_000, output: 10_000)
+            usageRows.append(sample)
+            rebuildUsage()
+        }
     }
 
     /// Snapshots only: stands in for logins on this Mac. `readings` are the Pool's weekly shares,
