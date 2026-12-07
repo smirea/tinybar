@@ -54,6 +54,8 @@ public struct UsageSummary: Sendable {
     public var cost: Double?
     /// True when some tokens have no known price (cost excludes them).
     public var hasUnpriced: Bool
+    /// Models in this range with no API price in `PriceTable`, highest-token first.
+    public var unpricedModels: [String]
     public var models: [Line]
     public var projects: [Line]
     public var machines: [Line]
@@ -71,6 +73,7 @@ public struct UsageSummary: Sendable {
         var cost = 0.0
         var priced = false
         var unpriced = false
+        var unpricedModels: [String: Int64] = [:]
         var models: [String: Acc] = [:]
         var projects: [String: Acc] = [:]
         var machines: [String: Acc] = [:]
@@ -83,6 +86,9 @@ public struct UsageSummary: Sendable {
             total += t
             if let c { cost += c; priced = true }
             unpriced = unpriced || c == nil || r.hasUnpriced
+            if c == nil, t > 0, r.provider != .grok {
+                unpricedModels[r.model, default: 0] += t
+            }
 
             models[r.model, default: Acc()].add(r.provider, t, r.hasUnpriced ? nil : c)
 
@@ -102,6 +108,7 @@ public struct UsageSummary: Sendable {
             totalTokens: total,
             cost: priced ? cost : nil,
             hasUnpriced: unpriced,
+            unpricedModels: unpricedModels.sorted { ($0.value, $1.key) > ($1.value, $0.key) }.map(\.key),
             models: lines(models) { $0 },
             projects: lines(projects) { ProjectResolver.displayName($0) },
             machines: lines(machines) { RemoteHosts.displayName($0) },
