@@ -6,6 +6,9 @@ Antigravity usage of other machines, read over SSH.
 - Hosts are in `Sources/TinybarCore/Usage/RemoteHosts.swift`: names from `~/.ssh/config` that connect without a prompt.
 - `RemoteLogs.swift` lists and streams `~/.claude/projects` and `~/.codex/{sessions,archived_sessions}` on each host.
   Their cursors use paths like `/@mini/.claude/projects/…`. A host that is offline is skipped and caught up later.
+  Each remote log commits on its own, and one that fails or sends nothing for 30 s is skipped until the next ingest,
+  so a flaky link (`devbox` is over Tailscale) never holds up or rolls back this Mac's logs. SSH compresses, which
+  doubles a far host's throughput.
 - It also streams `~/.grok/sessions` through upstream's Grok reader and copies each changed Antigravity database as a
   compressed `sqlite3 .backup` snapshot, read here and deleted ([fork ADR 4](docs/adr/fork-4-antigravity-token-history.md)).
 - The rest of the diff is a few hooks in `UsageStore.swift` and `GrokHistoryIngest.swift`, kept small so the daily rebase

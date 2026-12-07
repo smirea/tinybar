@@ -12,11 +12,13 @@ enum RemoteLogs {
     /// with its own connect timeout.
     private static let retryAfter: TimeInterval = 60
     private static let downUntil = OSAllocatedUnfairLock(initialState: [String: Date]())
-    // The `mini` entry in ~/.ssh/config opens an interactive shell; these make it run one command.
-    // One shared connection per host keeps a read of each changed log cheap.
+    fileprivate static let stallTimeout: TimeInterval = 30
+    // A host entry in ~/.ssh/config may open an interactive shell, as `mini` does; these make it run one command.
+    // One shared connection per host keeps a read of each changed log cheap. Compression doubles how
+    // fast a far host's logs come (measured over Tailscale to `devbox`): JSONL shrinks well.
     private static let sshOptions = [
         "BatchMode=yes", "ConnectTimeout=5", "ServerAliveInterval=10", "ServerAliveCountMax=3",
-        "RemoteCommand=none", "RequestTTY=no",
+        "RemoteCommand=none", "RequestTTY=no", "Compression=yes",
         "ControlMaster=auto", "ControlPath=/tmp/tinybar-ssh-%C", "ControlPersist=120",
     ].flatMap { ["-o", $0] }
 
@@ -77,6 +79,21 @@ enum RemoteLogs {
             guard fd >= 0 else {
                 process.terminate()
                 throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
+            }
+        }
+
+        /// Waits until the stream has bytes or has ended. A link that stalls without dropping, as a
+        /// flaky Tailscale path does, would otherwise block the store, and every local read behind it, for good.
+        func awaitBytes() throws {
+            var pollFD = pollfd(fd: fd, events: Int16(POLLIN), revents: 0)
+            while true {
+                let ready = poll(&pollFD, 1, Int32(RemoteLogs.stallTimeout * 1000))
+                if ready > 0 { return }
+                if ready < 0, errno == EINTR { continue }
+                cancel()
+                throw Failed(description: ready == 0
+                    ? "ssh \(process.arguments?.last ?? "") sent nothing for \(Int(RemoteLogs.stallTimeout))s"
+                    : "polling ssh failed: \(errno)")
             }
         }
 

@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// A row of the daily aggregate (SPEC §9).
 public struct DailyUsage: Sendable, Hashable {
@@ -40,6 +41,7 @@ public struct DailyStat: Sendable, Hashable {
 /// Persistent store of daily token totals plus per-file read cursors, so history survives CLIs
 /// deleting their logs and each ingest only reads appended bytes.
 public actor UsageStore {
+    static let log = Logger(subsystem: "com.tinybar.app", category: "usage")
     let db: SQLiteDB
     let projects = ProjectResolver()
     private static let schemaVersion: Int64 = 10
@@ -405,25 +407,44 @@ public actor UsageStore {
         changed.sort { $0.1.mtime < $1.1.mtime }
 
         var result = IngestResult(filesScanned: 0, bytesRead: 0, recordsAdded: 0)
-        let batchSize = 200
-        var index = 0
-        while index < changed.count {
-            let batch = changed[index..<min(index + batchSize, changed.count)]
-            try db.transaction {
-                for (path, stamp) in batch {
-                    let (read, added) = try autoreleasepool {
-                        let cursor = try source == .codex ? codexCursor(path: path, stamp: stamp) : loadCursor(path: path)
-                        switch source {
-                        case .codex: return try ingestCodexFile(path: path, stamp: stamp, cursor: cursor, mode: .incremental)
-                        case .claude: return try ingestClaudeFile(path: path, stamp: stamp, cursor: cursor, mode: .incremental)
-                        }
-                    }
-                    result.filesScanned += 1
-                    result.bytesRead += read
-                    result.recordsAdded += added
+        func ingestFile(_ path: String, _ stamp: FileStamp, into result: inout IngestResult) throws {
+            let (read, added) = try autoreleasepool {
+                let cursor = try source == .codex ? codexCursor(path: path, stamp: stamp) : loadCursor(path: path)
+                switch source {
+                case .codex: return try ingestCodexFile(path: path, stamp: stamp, cursor: cursor, mode: .incremental)
+                case .claude: return try ingestClaudeFile(path: path, stamp: stamp, cursor: cursor, mode: .incremental)
                 }
             }
+            result.filesScanned += 1
+            result.bytesRead += read
+            result.recordsAdded += added
+        }
+
+        let local = changed.filter { !RemoteLogs.isRemote($0.0) }
+        let batchSize = 200
+        var index = 0
+        while index < local.count {
+            let batch = local[index..<min(index + batchSize, local.count)]
+            try db.transaction {
+                for (path, stamp) in batch { try ingestFile(path, stamp, into: &result) }
+            }
             index += batch.count
+            progress?(IngestProgress(filesDone: index, filesTotal: changed.count))
+        }
+        // A remote log commits alone: a first read of a far host takes many minutes, and one log
+        // that fails to stream must not roll back the rest or this Mac's own logs. It's retried next time.
+        var skippedHosts = Set<String>()
+        for (path, stamp) in changed where RemoteLogs.isRemote(path) {
+            let host = RemoteLogs.machine(of: path)
+            if !skippedHosts.contains(host) {
+                do {
+                    try db.transaction { try ingestFile(path, stamp, into: &result) }
+                } catch {
+                    Self.log.error("Skipped \(path, privacy: .public): \(String(describing: error), privacy: .public)")
+                    if !RemoteLogs.isReachable(host) { skippedHosts.insert(host) }
+                }
+            }
+            index += 1
             progress?(IngestProgress(filesDone: index, filesTotal: changed.count))
         }
         if result.filesScanned > batchSize {
@@ -1209,6 +1230,7 @@ enum JSONLReader {
                 throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno))
             }
             var previous: UInt8 = 0
+            try remote?.awaitBytes()
             let n = read(fd, &previous, 1)
             guard n >= 0 else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
             if n == 1 { skipping = previous != 0x0A }
@@ -1225,6 +1247,7 @@ enum JSONLReader {
 
         var reachedLimit = false
         while !reachedLimit {
+            try remote?.awaitBytes()
             let n = read(fd, buf + filled, capacity - filled)
             if n < 0 {
                 if errno == EINTR { continue }
