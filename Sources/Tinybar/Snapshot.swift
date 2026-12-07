@@ -80,6 +80,9 @@ enum PopoverSnapshot {
                 model.updater.showForSnapshot(parts.count < 2 ? .available(r)
                     : parts[1] == "preparing" ? .preparing(r) : .failed(r, "Homebrew doesn't list \(version) yet."))
             }
+            if let u = args.firstIndex(of: "--unpriced"), u + 1 < args.count {
+                model.showUnpricedForSnapshot(args[u + 1])
+            }
             // `--stats [--range week|month|all] [--model <id>] [--page commands|models|languages|plans]`
             // renders a Stats card instead, as Copy image does.
             if args.contains("--stats") {

@@ -1141,6 +1141,9 @@ private struct UsagePanel: View {
             }
 
             if let summary = summaries[range] {
+                if !summary.unpricedModels.isEmpty {
+                    UnpricedModelsNotice(models: summary.unpricedModels, model: model)
+                }
                 VStack(alignment: .leading, spacing: 12) {
                     HStack(alignment: .firstTextBaseline) {
                         VStack(alignment: .leading, spacing: 1) {

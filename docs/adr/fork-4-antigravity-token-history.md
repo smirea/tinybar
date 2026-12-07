@@ -18,9 +18,10 @@ through the fork drops those rows once (`ForkSchema.swift`), and upstream's read
 
 ## Pricing
 
-Antigravity's Gemini, Claude and GPT models are priced from Google's, Anthropic's and OpenAI's models.dev tables. A
-thinking level shares its model's price, and Google's names drop `-preview`. A model models.dev doesn't list
-(`gemini-4-argon-trial`) stays unpriced.
+Antigravity's Gemini, Claude and GPT models are priced from Google's, Anthropic's and OpenAI's models.dev tables.
+Thinking and variant suffixes (`-low`, `-medium`, `-high`, `-xhigh`, `-thinking`, `-tiered`, `-trial`) share the base
+model's price unless listed directly, and Google's names drop `-preview`. Models models.dev still doesn't list stay
+unpriced and surface a notice in the Usage panel with an Update action to refresh models.dev prices.
 
 ## Consequences
 
