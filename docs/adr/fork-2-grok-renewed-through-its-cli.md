@@ -1,5 +1,7 @@
 # Renewing an expired Grok login through the Grok CLI
 
+Superseded by [fork ADR 5](fork-5-grok-build-2.md): Grok Build 2.0 renews its own login while `grok usage --json` reads the limits.
+
 ADR 0012 accepted that a Grok login goes Stale once it expires, assuming CodexBar's report of logins that last about seven days. In practice a `grok login` lasts six hours (`expires_at` is six hours after the file is written, seen on CLI 1.0.92). So the Grok card went Stale every afternoon after a morning session, which is most of the time for anyone not using Grok all day.
 
 So when the login has expired, or the server turns it down with a 401, Tinybar runs `grok models` once with that login's `GROK_HOME`, reads `auth.json` again, and retries if the login changed. `grok models` is the quickest command that signs the CLI in (about a second, nothing sent to a model). The CLI renews the login under its own lock and writes it back itself, so Tinybar still never sends a refresh token or writes a credential, and the single-use refresh token can't be spent behind the CLI's back. A valid login is left alone, and if the CLI can't renew (a revoked login, no network, the CLI missing), the card goes Stale with the same hint as before.

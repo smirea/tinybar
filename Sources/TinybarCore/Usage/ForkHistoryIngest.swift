@@ -1,7 +1,7 @@
 import Foundation
 
-/// Counts Antigravity's history into the same daily rows as Claude Code's and Codex's logs, and
-/// `RemoteHosts`' Grok history through upstream's reader (fork ADR 4). Kept apart from
+/// Counts Antigravity's and Grok Build 2.0's history into the same daily rows as Claude Code's and
+/// Codex's logs, and `RemoteHosts`' Grok 1.x history through upstream's reader (fork ADRs 4 and 5). Kept apart from
 /// `UsageStore.swift` so the daily rebase onto upstream stays clean; `ingestAll` calls in once.
 extension UsageStore {
     /// `fork_cursor`: each read database's stamp. `fork_record`: what was counted for each response,
@@ -31,6 +31,7 @@ extension UsageStore {
     @discardableResult
     func ingestForkHistory(
         antigravityRoots: [URL] = AntigravityHistory.conversationRoots(),
+        grokBuildRoot: URL = GrokBuildHistory.sessionsRoot(),
         hosts: [String] = RemoteHosts.all) throws -> Int
     {
         try db.exec(Self.forkHistorySchema)
@@ -38,6 +39,27 @@ extension UsageStore {
         // Remote files are never in the watcher's changes, so each host's folder is listed every time.
         for root in RemoteLogs.grokRoots(hosts) {
             added += try ingestGrok(root: root, only: nil).recordsAdded
+        }
+        for path in GrokBuildHistory.usageFiles(in: grokBuildRoot) {
+            guard let stamp = Self.stamp(path) else { continue }
+            let key = Self.stampKey(stamp, nil)
+            guard try forkCursor(path)?.stamp != key, let records = GrokBuildHistory.read(usageFile: path) else { continue }
+            try db.transaction {
+                added += try count(records, provider: .grok, machine: RemoteHosts.thisMac)
+                try saveForkCursor(path, stamp: key, offset: 0)
+            }
+        }
+        for host in hosts {
+            for file in RemoteLogs.grokBuildUsageFiles(host) ?? [] {
+                let key = Self.stampKey(file.stamp, nil)
+                guard try forkCursor(file.path)?.stamp != key, let session = RemoteLogs.grokBuildSession(file.path),
+                      let records = GrokBuildHistory.records(usage: session.usage, meta: session.meta)
+                else { continue }
+                try db.transaction {
+                    added += try count(records, provider: .grok, machine: host)
+                    try saveForkCursor(file.path, stamp: key, offset: 0)
+                }
+            }
         }
         for path in AntigravityHistory.databases(in: antigravityRoots) {
             guard let stamp = Self.stamp(path) else { continue }
@@ -110,7 +132,12 @@ extension UsageStore {
                   .int(record.tokens.cacheWrite), .int(record.tokens.cacheRead), .text(machine)])
             guard let id = try db.run("SELECT last_insert_rowid()").first?.first?.int else { continue }
             for key in record.keys { try db.run("INSERT OR IGNORE INTO fork_key (key, record) VALUES (?, ?)", [.text(key), .int(id)]) }
-            try addTokens(day: day, provider: provider, model: model, project: project, machine: machine, record.tokens)
+            try addDaily(day: day, provider: provider, model: model, project: project, machine: machine, record.tokens)
+            let t = record.tokens, calls = max(record.calls, 1)
+            let perCall = TokenCounts(input: t.input / calls, output: t.output / calls, cacheWrite: t.cacheWrite / calls, cacheRead: t.cacheRead / calls)
+            if let band = ContextBand.of(perCall) {
+                try addLong(day: day, provider: provider, model: model, project: project, machine: machine, band: band, t)
+            }
             added += 1
         }
         return added

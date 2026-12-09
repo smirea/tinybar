@@ -52,11 +52,12 @@ extension UsageStore {
         if try !hasColumn("grok_record", "machine") {
             try db.exec("ALTER TABLE grok_record ADD COLUMN machine TEXT NOT NULL DEFAULT ''")
         }
-        if try db.run("SELECT 1 FROM sqlite_master WHERE name = 'fork_record'").isEmpty == false,
-           try db.run("SELECT 1 FROM fork_record WHERE provider = 'grok' LIMIT 1").isEmpty == false
+        if try db.run("SELECT 1 FROM sqlite_master WHERE name = 'fork_cursor'").isEmpty == false,
+           try db.run("SELECT 1 FROM fork_cursor WHERE path LIKE '%/updates.jsonl' LIMIT 1").isEmpty == false
         {
-            // The fork read Grok itself before upstream did. Its rows are all the Grok this store has,
-            // so they go, and upstream's reader counts the logs again from the start.
+            // The fork read Grok's 1.x logs itself before upstream did. Its rows are all the Grok this store
+            // has, so they go, and upstream's reader counts the logs again from the start. Grok Build 2.0's
+            // records (fork ADR 5) are in `fork_record` too, but never come with an `updates.jsonl` cursor.
             try db.exec("""
             DELETE FROM daily_usage WHERE provider = 'grok';
             DELETE FROM daily_long_context WHERE provider = 'grok';

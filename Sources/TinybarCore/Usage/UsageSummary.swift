@@ -85,15 +85,16 @@ public struct UsageSummary: Sendable {
             let c = prices.cost(r)
             total += t
             if let c { cost += c; priced = true }
-            unpriced = unpriced || c == nil || r.hasUnpriced
-            if c == nil, t > 0, r.provider != .grok {
+            let partial = prices.isPartlyPriced(r)
+            unpriced = unpriced || c == nil || partial
+            if c == nil, t > 0 {
                 unpricedModels[r.model, default: 0] += t
             }
 
-            models[r.model, default: Acc()].add(r.provider, t, r.hasUnpriced ? nil : c)
+            models[r.model, default: Acc()].add(r.provider, t, partial ? nil : c)
 
-            projects[aliases[r.project] ?? r.project, default: Acc()].add(r.provider, t, r.hasUnpriced ? nil : c)
-            machines[r.machine, default: Acc()].add(r.provider, t, r.hasUnpriced ? nil : c)
+            projects[aliases[r.project] ?? r.project, default: Acc()].add(r.provider, t, partial ? nil : c)
+            machines[r.machine, default: Acc()].add(r.provider, t, partial ? nil : c)
 
             bars["\(r.day)|\(r.provider.rawValue)", default: 0] += t
         }

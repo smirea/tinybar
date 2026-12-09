@@ -116,6 +116,35 @@ enum RemoteLogs {
         hosts.map { URL(fileURLWithPath: "\(prefix)\($0)/.grok/sessions", isDirectory: true) }
     }
 
+    struct RemoteFile {
+        var path: String
+        var stamp: UsageStore.FileStamp
+    }
+
+    /// Grok Build 2.0's `usage.json` files on `host` (`GrokBuildHistory`). Nil when the host doesn't answer.
+    static func grokBuildUsageFiles(_ host: String) -> [RemoteFile]? {
+        guard isUp(host) else { return nil }
+        let command = "find .grok/agent-host/sessions -mindepth 2 -maxdepth 2 -type f -name usage.json -exec stat -f '%i %z %Fm %N' {} + 2>/dev/null; exit 0"
+        guard let output = output(host, command) else {
+            downUntil.withLock { $0[host] = Date().addingTimeInterval(retryAfter) }
+            return nil
+        }
+        return output.split(separator: "\n").compactMap { line in
+            let fields = line.split(separator: " ", maxSplits: 3)
+            guard fields.count == 4, let inode = Int64(fields[0]), let size = Int64(fields[1]), let seconds = Double(fields[2]) else { return nil }
+            return RemoteFile(path: "\(prefix)\(host)/\(fields[3])", stamp: UsageStore.FileStamp(inode: inode, size: size, mtime: Int64(seconds * 1000)))
+        }
+    }
+
+    /// A remote session's `usage.json` and the `meta.json` beside it, in one read.
+    static func grokBuildSession(_ path: String) -> (usage: Data, meta: Data?)? {
+        guard let (host, file) = split(path) else { return nil }
+        let meta = (file as NSString).deletingLastPathComponent + "/meta.json"
+        guard let output = output(host, "cat \(quote(file)) || exit 1; printf '\\0'; cat \(quote(meta)) 2>/dev/null; exit 0") else { return nil }
+        let parts = output.split(separator: "\0", maxSplits: 1, omittingEmptySubsequences: false)
+        return (Data(parts[0].utf8), parts.count > 1 && !parts[1].isEmpty ? Data(parts[1].utf8) : nil)
+    }
+
     struct RemoteDatabase {
         var path: String
         var stamp: UsageStore.FileStamp
