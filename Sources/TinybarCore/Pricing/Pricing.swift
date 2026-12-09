@@ -228,10 +228,10 @@ public actor PricingService {
             prices[provider] = checked
         }
         if file.fetchedAt != nil, !prices.values.contains(where: { !$0.isEmpty }) { valid = false }
-        lastAttempt = valid && file.format == 2 ? file.lastAttempt : nil
-        // A cache from before a source was added is stale, so that source gets prices; a failed
-        // fetch is still not retried within the day.
+        // A cache from before a source was added is stale, so that source gets prices. The fetch that
+        // wrote it doesn't hold that back, but a failed one (saved with no date) is not retried within the day.
         let complete = PriceTable.sourceProviders.keys.allSatisfy { prices[$0] != nil }
+        lastAttempt = valid && file.format == 2 && (complete || file.fetchedAt == nil) ? file.lastAttempt : nil
         return PriceTable(prices: prices, fetchedAt: valid && complete && file.format == 2 ? file.fetchedAt : nil)
     }
 

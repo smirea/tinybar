@@ -88,3 +88,38 @@ private final class FailedPricesProtocol: URLProtocol, @unchecked Sendable {
     let empty = await PricingService(cacheURL: cache).current()
     #expect(empty.fetchedAt == nil)
 }
+
+private final class CountedPricesProtocol: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var requests = 0
+    static var count: Int { lock.withLock { requests } }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func startLoading() {
+        Self.lock.withLock { Self.requests += 1 }
+        let response = HTTPURLResponse(url: request.url!, statusCode: 500, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocolDidFinishLoading(self)
+    }
+    override func stopLoading() {}
+}
+
+@Test func aPriceCacheFromBeforeASourceWasAddedIsFetchedAgainOnce() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let cache = dir.appendingPathComponent("prices.json")
+    let now = Date().timeIntervalSinceReferenceDate
+    let older = #"{"format":2,"fetchedAt":\#(now),"lastAttempt":\#(now),"prices":{"codex":{"m":{"input":2,"output":10}}}}"#
+    try Data(older.utf8).write(to: cache)
+    let configuration = URLSessionConfiguration.ephemeral
+    configuration.protocolClasses = [CountedPricesProtocol.self]
+    let session = URLSession(configuration: configuration)
+    defer { session.invalidateAndCancel() }
+    let table = await PricingService(cacheURL: cache, session: session).refreshIfNeeded()
+    #expect(CountedPricesProtocol.count == 1, "a successful fetch under fewer sources doesn't hold back the new one")
+    #expect(table.price(provider: .codex, model: "m")?.input == 2)
+    _ = await PricingService(cacheURL: cache, session: session).refreshIfNeeded()
+    #expect(CountedPricesProtocol.count == 1, "a failed fetch still isn't retried within the day")
+}
