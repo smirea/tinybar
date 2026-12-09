@@ -1,5 +1,7 @@
 # Count Grok turns from the CLI's logs and use their reported costs
 
+This covers the 1.x CLI. Grok Build 2.0 logs elsewhere and records no cost; this fork reads it as [fork ADR 5](fork-5-grok-build-2.md) says.
+
 The local sessions considered in [ADR 0012](0012-grok-from-the-cli-login.md) now log
 each finished turn's tokens by model and its cost in `costUsdTicks`. We read
 `$GROK_HOME/sessions/<encoded cwd>/<session>/updates.jsonl` (`~/.grok/sessions` by

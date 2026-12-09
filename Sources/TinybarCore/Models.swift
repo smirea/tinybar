@@ -41,7 +41,7 @@ public enum ProviderID: String, Codable, Sendable, CaseIterable, Comparable {
         case .cursor: "open Cursor or sign in at cursor.com"
         case .opencode: "run `opencode auth login`"
         case .copilot: "run `copilot login` or `gh auth login`"
-        case .grok: "run `grok` once to refresh, or `grok login`"
+        case .grok: "run `grok login`"
         }
     }
 

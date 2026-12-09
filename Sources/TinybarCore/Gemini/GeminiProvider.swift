@@ -121,7 +121,6 @@ enum AntigravityCLI {
 
     // MARK: Process
 
-    static let maxOutput = 1 << 20
     static let minimumVersion = "1.5.22"
 
     /// Reads why `agy usage` printed no report: it says so on stderr and exits non-zero.
@@ -134,64 +133,14 @@ enum AntigravityCLI {
         return .unexpected(line.isEmpty ? "agy exited without a usage report" : "agy usage: \(line.prefix(200))")
     }
 
-    /// Runs `agy usage --json` in a private empty directory, with logging off (agy otherwise keeps a
-    /// log file per run), stdin closed and stderr in a file there (so a chatty stderr can't block
-    /// stdout), and kills the process group if it hangs.
     static func runUsage(executable: String, timeout: TimeInterval = 45) throws -> Data {
-        let workDir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("tinybar-agy-\(UUID().uuidString)", isDirectory: true)
-        try? FileManager.default.createDirectory(at: workDir, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: workDir) }
-        let stderrURL = workDir.appendingPathComponent("stderr")
-        FileManager.default.createFile(atPath: stderrURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
-        let stderrHandle = try? FileHandle(forWritingTo: stderrURL)
-        defer { try? stderrHandle?.close() }
-
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: executable)
-        // The log flag is a global one, so it has to come before the subcommand.
-        process.arguments = ["--log-file", "/dev/null", "usage", "--json"]
-        process.currentDirectoryURL = workDir
-        var env = ProcessInfo.processInfo.environment
-        env["PATH"] = Paths.cliPATH(inherited: env["PATH"])
-        process.environment = env
-        let stdout = Pipe()
-        process.standardInput = FileHandle.nullDevice
-        process.standardOutput = stdout
-        process.standardError = stderrHandle ?? FileHandle.nullDevice
-
-        do { try process.run() } catch { throw ProviderError.unexpected("Could not launch agy: \(error.localizedDescription)") }
-        let pid = process.processIdentifier
-        let target = getpgid(pid) == pid ? -pid : pid
-        // Kill the whole CLI group, including descendants that inherited stdout.
-        let watchdog = DispatchWorkItem { kill(target, SIGKILL) }
-        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + timeout, execute: watchdog)
-        defer {
-            watchdog.cancel()
-            kill(target, SIGKILL)
-            process.waitUntilExit()
+        do {
+            // The log flag is a global one, so it has to come before the subcommand; agy otherwise
+            // writes a per-run log file on every poll.
+            return try UsageCommand.run(
+                executable, ["--log-file", "/dev/null", "usage", "--json"], name: "agy", timeout: timeout)
+        } catch let failure as UsageCommand.Failure {
+            throw Self.failure(stderr: failure.stderr)
         }
-
-        var output = Data()
-        let handle = stdout.fileHandleForReading
-        while output.count <= maxOutput {
-            let chunk = handle.availableData
-            if chunk.isEmpty { break }
-            output.append(chunk)
-        }
-        guard output.count <= maxOutput else { throw ProviderError.unexpected("agy usage report is too large") }
-        process.waitUntilExit()
-        try? stderrHandle?.close()
-        guard process.terminationReason == .exit, process.terminationStatus == 0, !output.isEmpty else {
-            let errData: Data
-            if let reader = try? FileHandle(forReadingFrom: stderrURL) {
-                defer { try? reader.close() }
-                errData = reader.readData(ofLength: 16_384)
-            } else {
-                errData = Data()
-            }
-            throw Self.failure(stderr: String(decoding: errData, as: UTF8.self))
-        }
-        return output
     }
 }

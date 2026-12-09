@@ -1,5 +1,7 @@
 # Read Grok's limits with the CLI's login, and one bar for its pool
 
+In this fork, the limits and logins parts are superseded by [fork ADR 5](fork-5-grok-build-2.md): Grok Build 2.0's `grok usage --json`.
+
 Grok is the next Provider SPEC had on its list, and [issue #18](https://github.com/ThiloReintjes/tinybar/issues/18) asked for it. T3 Code and CodexBar read the same undocumented call the CLI makes for `/usage`, so Tinybar does too: `GET https://cli-chat-proxy.grok.com/v1/billing?format=credits`, with the `key` from `~/.grok/auth.json`. The CLI is open source, which is why the shapes here are known rather than guessed.
 
 Since June 2026 a paid plan has one weekly pool that Chat, Build, Imagine and the rest draw from. `productUsage` is each one's share of that pool, adding up to the total, so showing them as bars would present shares as limits. There's one bar, as in T3 Code. CodexBar lists the shares as text, which can come later.
