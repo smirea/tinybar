@@ -627,7 +627,7 @@ struct TokensHero: View {
                         Text(StatsText.headlineCost(summary.cost, partial: summary.hasUnpriced))
                             .font(.system(size: 16, weight: .semibold)).monospacedDigit()
                             .contentTransition(.numericText())
-                        Text(summary.tokensByProvider.keys.allSatisfy { $0 == .grok } ? "logged by Grok" : "at API prices").font(.system(size: 16, weight: .medium)).foregroundStyle(palette.ink2)
+                        Text("at API prices").font(.system(size: 16, weight: .medium)).foregroundStyle(palette.ink2)
                     }
                     .statsTip(StatsTip(
                         id: "cost", title: "At API prices",
