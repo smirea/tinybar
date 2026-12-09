@@ -14,7 +14,8 @@ public struct DailyUsage: Sendable, Hashable {
     public var long: [Int64: TokenCounts] = [:]
     /// USD from the CLI, including the known part of a partly priced row.
     public var reportedCost: Double? = nil
-    public var hasUnpriced: Bool = false
+    /// The part of `tokens` that `reportedCost` covers.
+    public var reportedTokens = TokenCounts()
 }
 
 /// Requests are filed by how far their context goes past these sizes, so Long-context Prices can
@@ -947,7 +948,7 @@ public actor UsageStore {
                 tokens: TokenCounts(input: r[5].int, output: r[6].int, cacheWrite: r[7].int, cacheRead: r[8].int),
                 long: long[key] ?? [:],
                 reportedCost: cost?.known,
-                hasUnpriced: cost?.partial ?? false)
+                reportedTokens: cost?.tokens ?? TokenCounts())
         }
     }
 

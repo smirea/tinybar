@@ -1209,7 +1209,7 @@ enum StatsText {
     static func costNote(_ c: Double?, partial: Bool, includesGrok: Bool) -> String {
         if c == nil { return "There is no known cost for these tokens." }
         var note = "Costs use the providers' pay-as-you-go API prices."
-        if includesGrok { note += " For Grok, the cost comes from the CLI's logs." }
+        if includesGrok { note += " For Grok, the cost the 1.x CLI logged is used where it has one." }
         if partial { note += " The total covers the tokens with a known cost." }
         return note
     }

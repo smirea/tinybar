@@ -66,7 +66,8 @@ public struct PriceTable: Sendable {
     public static let empty = PriceTable(prices: [:], fetchedAt: nil)
 
     public func price(provider: ProviderID, model: String) -> ModelPrice? {
-        if provider == .gemini { return antigravityPrice(model) }
+        if provider == .gemini { return makerPrice(model) }
+        if provider == .grok { return grokPrice(model) }
         guard let table = prices[provider] else { return nil }
         let key = ModelName.normalize(model)
         if let exact = table[key] { return exact }
@@ -81,13 +82,28 @@ public struct PriceTable: Sendable {
         price(provider: provider, model: model)?.cost(tokens, long: long)
     }
 
+    /// Grok's CLI reports a cost for some turns; the tokens it doesn't cover take the API price.
+    /// Nil when no part of the row has a known cost.
     public func cost(_ row: DailyUsage) -> Double? {
-        if row.provider == .grok { return row.reportedCost }
-        return cost(provider: row.provider, model: row.model, tokens: row.tokens, long: row.long)
+        guard row.provider == .grok else { return cost(provider: row.provider, model: row.model, tokens: row.tokens, long: row.long) }
+        let rest = Self.unreported(row)
+        guard !rest.isZero, let priced = cost(provider: .grok, model: row.model, tokens: rest, long: row.long) else { return row.reportedCost }
+        return (row.reportedCost ?? 0) + priced
+    }
+
+    /// Whether `cost(row)` leaves out tokens it has no price for.
+    public func isPartlyPriced(_ row: DailyUsage) -> Bool {
+        row.provider == .grok && row.reportedCost != nil && !Self.unreported(row).isZero && price(provider: .grok, model: row.model) == nil
+    }
+
+    private static func unreported(_ row: DailyUsage) -> TokenCounts {
+        let t = row.tokens, r = row.reportedTokens
+        return TokenCounts(input: max(0, t.input - r.input), output: max(0, t.output - r.output),
+                           cacheWrite: max(0, t.cacheWrite - r.cacheWrite), cacheRead: max(0, t.cacheRead - r.cacheRead))
     }
 
     /// models.dev provider ids for each Provider.
-    static let sourceProviders: [ProviderID: String] = [.codex: "openai", .claude: "anthropic", .opencode: "opencode-go", .gemini: "google"]
+    static let sourceProviders: [ProviderID: String] = [.codex: "openai", .claude: "anthropic", .opencode: "opencode-go", .gemini: "google", .grok: "xai"]
 
     private static func rates(_ cost: [String: Any]) throws -> ModelPrice? {
         func number(_ key: String) throws -> Double? {
@@ -250,7 +266,16 @@ extension PriceTable {
     /// Antigravity runs Gemini, Claude and GPT models: each is priced from its maker's table. Its
     /// names drop Google's `-preview` and add thinking/variant suffixes (`-high`, `-tiered`,
     /// `-trial`) that share the base model's price unless listed directly.
-    func antigravityPrice(_ model: String) -> ModelPrice? {
+    /// A Grok model only by its exact id: the 1.x CLI's Build variants cost more than the model they
+    /// name (ADR 0015). Other makers' models, which Grok Build 2.0 also serves, by their maker's table.
+    func grokPrice(_ model: String) -> ModelPrice? {
+        let normalized = ModelName.normalize(model)
+        guard normalized.hasPrefix("grok-") else { return makerPrice(model) }
+        guard let table = prices[.grok] else { return nil }
+        return table[normalized] ?? table[ModelName.undated(normalized)]
+    }
+
+    func makerPrice(_ model: String) -> ModelPrice? {
         let normalized = ModelName.normalize(model)
         let base = normalized.replacingOccurrences(
             of: #"(?:-(?:low|medium|high|xhigh|thinking|tiered|trial))+$"#,

@@ -70,8 +70,8 @@ and add `--zap` to also delete your history and settings.
 - **Outages.** When Claude Code, Codex, Cursor, OpenCode Go, Copilot or grok.com report trouble on their status page, the ring gets
   an orange or red light, and the subscription's page links to the incident.
 - **Token history and cost.** Today, 7 days and 30 days from your Claude Code, Codex and Grok CLI
-  logs, Antigravity's conversations and your OpenCode Go use, by model and project. Grok uses the cost its CLI logs, and the
-  others use [models.dev](https://models.dev) API rates. Tinybar keeps daily totals in a local
+  logs, Antigravity's conversations and your OpenCode Go use, by model and project. Grok uses the cost its 1.x CLI logged where
+  it has one, and everything else uses [models.dev](https://models.dev) API rates. Tinybar keeps daily totals in a local
   database, so they survive Claude Code deleting transcripts after 30 days. Cursor and Copilot
   show limits only.
 - **Stats.** A separate window with token totals for every provider, plus agent hours, tool
@@ -91,11 +91,11 @@ and add `--zap` to also delete your history and settings.
 
 Tinybar uses the logins your official CLIs already store and calls the same endpoints they call for
 `/usage`. It never refreshes a token or sends a prompt. The exceptions: using a Codex banked reset when
-you confirm it in the popover, which goes through the Codex CLI ([fork ADR 1](docs/adr/fork-1-using-codex-banked-resets.md)), and running
-`grok models` when a Grok login expires, so the Grok CLI renews it ([fork ADR 2](docs/adr/fork-2-grok-renewed-through-its-cli.md)). Claude and Codex limits
-are read only through their own CLIs, as T3 Code reads them, so those CLIs keep their logins fresh ([fork ADR 3](docs/adr/fork-3-limits-only-through-the-clis.md)). When a login
+you confirm it in the popover, which goes through the Codex CLI ([fork ADR 1](docs/adr/fork-1-using-codex-banked-resets.md)). Claude, Codex and Grok limits
+are read only through their own CLIs, as T3 Code reads Claude's and Codex's, so those CLIs keep their logins fresh ([fork ADR 3](docs/adr/fork-3-limits-only-through-the-clis.md),
+[fork ADR 5](docs/adr/fork-5-grok-build-2.md)). When a login
 the CLI can't renew expires, the card turns stale until you run `claude`, `codex` or `agy` once, open Cursor, or run
-`opencode auth login`, `copilot login`, `gh auth login` or `grok`.
+`opencode auth login`, `copilot login`, `gh auth login` or `grok login`.
 [ADR 0001](docs/adr/0001-read-only-credentials.md) explains why.
 
 | Provider | Login | Limits from | Token history |
@@ -106,7 +106,7 @@ the CLI can't renew expires, the card turns stale until you run `claude`, `codex
 | Cursor | Cursor.app's `state.vscdb`, else your browser's `cursor.com` cookie | `cursor.com/api/usage-summary` | none |
 | OpenCode Go | OpenCode's `~/.local/share/opencode/opencode.db` or `auth.json` | `opencode.ai/zen/go/v1/usage` | `opencode.db`, Go subscription only |
 | Copilot | The Copilot CLI's user through `gh` or `~/.copilot/config.json`, or `~/.config/github-copilot` | `api.github.com/copilot_internal/user` | none |
-| Grok | `~/.grok/auth.json`, from `grok login` | `cli-chat-proxy.grok.com/v1/billing` and `/settings` | `~/.grok/sessions/**/updates.jsonl` |
+| Grok | the Grok CLI's own (`~/.grok/auth.json`) | `grok usage --json`, Grok Build 2.0's own report | `~/.grok/agent-host/sessions/*/usage.json`, and 1.x's `~/.grok/sessions/**/updates.jsonl` |
 
 The only other requests carry no login. Prices come from `models.dev` once a day, and the latest
 release from GitHub every 6 hours and on Check now. The Claude, OpenAI, Cursor, OpenCode, GitHub and xAI status pages are checked with every poll.

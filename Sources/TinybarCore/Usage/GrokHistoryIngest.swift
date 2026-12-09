@@ -233,17 +233,21 @@ extension UsageStore {
         let machine: String
     }
 
-    func grokReportedCosts(since: String) throws -> [GrokDay: (known: Double?, partial: Bool)] {
+    /// `tokens` are the ones the reported cost covers. Grok Build 2.0's turns (fork ADR 5) have none.
+    func grokReportedCosts(since: String) throws -> [GrokDay: (known: Double?, tokens: TokenCounts)] {
         let rows = try db.run("""
-        SELECT day, model, project, sum(cost_ticks), count(cost_ticks) < count(*), machine
+        SELECT day, model, project, sum(cost_ticks), machine,
+            sum(CASE WHEN cost_ticks IS NULL THEN 0 ELSE input END), sum(CASE WHEN cost_ticks IS NULL THEN 0 ELSE output END),
+            sum(CASE WHEN cost_ticks IS NULL THEN 0 ELSE cache_write END), sum(CASE WHEN cost_ticks IS NULL THEN 0 ELSE cache_read END)
         FROM grok_record WHERE day >= ? AND (input > 0 OR output > 0 OR cache_write > 0 OR cache_read > 0)
         GROUP BY day, model, project, machine
         """, [.text(since)])
         return Dictionary(uniqueKeysWithValues: rows.compactMap { row in
-            guard let day = row[0].text, let model = row[1].text, let project = row[2].text, let machine = row[5].text else { return nil }
+            guard let day = row[0].text, let model = row[1].text, let project = row[2].text, let machine = row[4].text else { return nil }
             let key = GrokDay(day: day, model: model, project: project, machine: machine)
             let cost = row[3].optionalInt.map { Double($0) / GrokHistory.ticksPerDollar }
-            return (key, (cost, row[4].int != 0))
+            let tokens = TokenCounts(input: row[5].int, output: row[6].int, cacheWrite: row[7].int, cacheRead: row[8].int)
+            return (key, (cost, tokens))
         })
     }
 }

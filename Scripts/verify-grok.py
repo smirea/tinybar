@@ -6,16 +6,13 @@
 This repo's owner has no Grok plan, so this runs the real CLI against a local mock of xAI's usage
 endpoints, with its own home folder, and checks:
 
-  - Limits: Grok's own client (`_x.ai/billing`, what its `/usage` reads) and Tinybar read the same
-    responses and must agree. That keeps the mock honest: a shape the real client rejects fails here,
-    not in production. The reports follow what CodexBar's users captured from live accounts.
-  - Logins: Tinybar sends the same login as the real CLI, to the same address, and leaves alone what
-    the CLI itself refuses. It never renews a login, and never writes to the CLI's files.
   - History: resume, fork, foreground and background subagents, and long working directories.
     An independent count of the CLI's logs and Tinybar's ingest must match the mock's token ledger
     and the costs the CLI recorded.
-  - The live services: the real endpoints still answer an invalid token as Tinybar expects, through
-    Tinybar itself, and the live status page still lists grok.com.
+  - The live status page still lists grok.com.
+
+This covers the 1.x CLI's logs. Limits now come from `grok usage --json` and Grok Build 2.0's
+history from its `usage.json` files (fork ADR 5), which the unit tests cover with real output.
 
 What this can't show is a real plan's response, the file a real `grok login` writes, or what a team
 account gets. ADR 0012 lists that. Your real files are never touched, and that is checked at the end.
@@ -47,13 +44,11 @@ VERSION = os.environ.get("GROK_VERSION", "1.0.96")
 XAI_TEAM = "5Y6N3AJ54S"
 ROOT = Path(__file__).resolve().parent.parent
 BIN = ROOT / ".build/debug"
-LIVE = "https://cli-chat-proxy.grok.com/v1"
 BILLING = "/v1/billing?format=credits"
 SCOPE = "https://auth.x.ai::b1a00492-073a-47ea-816f-4c329264a828"
 LEGACY_SCOPE = "https://accounts.x.ai/sign-in"
-# These only ever go to the mock, except INVALID, which is what the live checks are for.
+# This only ever goes to the mock.
 TOKEN = "mock-access-token"
-INVALID = "not-a-real-token-from-tinybar"
 PLAN = "SuperGrok Heavy"
 
 failures = 0
@@ -103,7 +98,6 @@ REPORTS = {
     "on-demand-zero-as-empty": live_shape(10.0, {"GrokBuild": 10.0}, onDemandCap={"val": 500}, onDemandUsed={}),
 }
 # The CLI treats these as an answer or an error too. Tinybar has nothing to draw from them.
-NO_LIMIT = "Grok reports no usage limit for this account"
 EMPTY = {"no-config": {}, "null-config": {"config": None}}
 # From the CLI's own test: use in `used`, no percent. It reads this, and a bar from it would say nothing used.
 LEGACY = {"config": {"monthlyLimit": {"val": 2000}, "used": {"val": 1234}, "billingPeriodStart": MONTH["start"], "billingPeriodEnd": MONTH["end"]}}
@@ -284,25 +278,8 @@ class Grok:
         Grok.running.remove(self)
 
 
-def cli_billing(binary, home, base):
-    """One read by a fresh real CLI, for checks that need only its answer."""
-    client = Grok(binary, home, base)
-    answer = client.billing()
-    client.close()
-    return answer
 
 
-def tinybar(home, base=None):
-    """Tinybar's reading, as (error, plan, {title: left}, extra usage line)."""
-    env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "CFFIXED_USER_HOME": str(home), "GROK_HOME": str(home / ".grok")}
-    if base:
-        env["GROK_CLI_CHAT_PROXY_BASE_URL"] = base
-    out = subprocess.run([BIN / "tinybar-cli", "limits", "--provider=grok"], capture_output=True, text=True, timeout=60, env=env).stdout
-    error = re.search(r"Grok error: (.*)", out)
-    head = re.search(r"Grok (.*?) ?\[source", out)
-    windows = {m[0].strip(): float(m[1]) for m in re.findall(r"^  (.+?)\s+(-?[\d.]+)% left", out, re.M)}
-    extra = re.search(r"extra usage: (.*)", out)
-    return (error[1] if error else None, head[1] if head else None, windows, extra[1] if extra else None)
 
 
 def write_login(home, entries):
@@ -322,151 +299,20 @@ def entry(token=TOKEN, mode="oidc", **extra):
 
 
 def fingerprint(folder):
-    return {str(file): hashlib.sha256(file.read_bytes()).hexdigest()
-            for file in folder.rglob("*") if file.is_file() and "logs" not in file.parts}
+    """The login, the config and the session logs: what a run that left the scratch home would write.
+    Grok 2.0 rewrites its own update, daemon and search-index files there at any time."""
+    files = [folder / "auth.json", folder / "config.toml", *folder.glob("sessions/*/*/updates.jsonl")]
+    return {str(file): hashlib.sha256(file.read_bytes()).hexdigest() for file in files if file.is_file()}
 
 
-def expected(report):
-    """What the real client's answer means for a bar: {title: left}."""
-    config = report.get("config")
-    if not config:
-        return {}
-    kind = (config.get("currentPeriod") or {}).get("type", "")
-    title = {"USAGE_PERIOD_TYPE_WEEKLY": "Weekly", "USAGE_PERIOD_TYPE_MONTHLY": "Monthly"}.get(kind, "Credits")
-    used = config.get("creditUsagePercent", 0)
-    return {title: round(min(max(100 - used, 0), 100), 1)}
 
 
-def differential(root, binary, base):
-    print(f"\nLimits: Grok {VERSION}'s own client and Tinybar read the same responses")
-    home = root / "differential"
-    write_login(home, {SCOPE: entry()})
-    client = Grok(binary, home, base)
-    for name in REPORTS:
-        Mock.scenario = name
-        theirs = client.billing()
-        ok = "result" in theirs and theirs["result"].get("config") is not None
-        check(ok, f"{name}: the real CLI accepts it", str(theirs)[:300])
-        if not ok:
-            continue
-        result = theirs["result"]
-        sent = SCENARIOS[name]["config"]
-        check(result["config"].get("creditUsagePercent") == sent.get("creditUsagePercent"), f"{name}: and reads the same share")
-        error, plan, windows, extra = tinybar(home, base)
-        check(error is None and windows == expected(result), f"{name}: Tinybar shows {windows}", f"error {error}, wanted {expected(result)}")
-        check(plan == result.get("subscription_tier") == PLAN, f"{name}: both name the plan", f"{plan} vs {result.get('subscription_tier')}")
-        cap, used = (result["config"].get(k, {}).get("val", 0) for k in ("onDemandCap", "onDemandUsed"))
-        if cap or used:
-            check(extra == f"{used / 100:.2f} / {cap / 100:.2f} USD", f"{name}: on-demand spend is in cents, as the CLI's source says", str(extra))
-        else:
-            check(extra is None, f"{name}: no on-demand spend to show", str(extra))
-    for name in EMPTY:
-        Mock.scenario = name
-        theirs = client.billing()
-        check((theirs.get("result") or {}).get("config") is None, f"{name}: the real CLI finds no config", str(theirs)[:200])
-        error, _, windows, _ = tinybar(home, base)
-        check(error == NO_LIMIT and not windows, f"{name}: Tinybar says so", str(error))
-    Mock.scenario = "legacy"
-    theirs = client.billing()
-    check((theirs.get("result") or {}).get("config", {}).get("used", {}).get("val") == 1234, "legacy: the real CLI reads the older report", str(theirs)[:200])
-    error, _, windows, _ = tinybar(home, base)
-    check(error == NO_LIMIT and not windows, "legacy: Tinybar doesn't call that nothing used", str(error))
-    Mock.scenario = "ended"
-    check("result" in client.billing(), "ended: the real CLI reads a period that's over")
-    error, _, windows, _ = tinybar(home, base)
-    check(error == "Grok reported a usage period that has already ended" and not windows, "ended: Tinybar won't call that a fresh reading", str(error))
-    for name in BROKEN:
-        Mock.scenario = name
-        theirs = client.billing()
-        check("error" in theirs, f"{name}: the real CLI rejects it", str(theirs)[:200])
-        error, _, windows, _ = tinybar(home, base)
-        check(error == "Unexpected Grok usage response" and not windows, f"{name}: Tinybar rejects it too", str(error))
-    client.close()
-    Mock.scenario = "live-one-product"
 
 
-def logins(root, binary, base):
-    print("\nLogins: the file the real CLI reads")
-    home = root / "logins"
-    path = write_login(home, {SCOPE: entry()})
-    Mock.requests.clear()
-    answer = cli_billing(binary, home, base)
-    theirs = next((r for r in Mock.requests if r["path"] == BILLING), None)
-    check("result" in answer and theirs is not None, "the real CLI uses this login", str(answer)[:300])
-    written = (home / ".grok/config.toml").read_text() if (home / ".grok/config.toml").exists() else ""
-
-    Mock.requests.clear()
-    before = path.read_bytes()
-    error, _, windows, _ = tinybar(home, base)
-    ours = [r for r in Mock.requests if r["path"] == BILLING]
-    check(error is None and windows, f"Tinybar reads it, with the config.toml the CLI wrote beside it ({written.count(chr(10))} lines)", str(error))
-    check(len(ours) == 1 and theirs and ours[0]["headers"].get("authorization") == theirs["headers"].get("authorization"), "and sends the same login")
-    check(ours and theirs and ours[0]["headers"].get("x-xai-token-auth") == theirs["headers"].get("x-xai-token-auth"), "with the CLI's token header")
-    check(ours and ours[0]["headers"].get("user-agent") == "Tinybar", "and says it's Tinybar")
-    paths = {r["path"] for r in Mock.requests}
-    check(paths == {BILLING, "/v1/settings"} and all(r["method"] == "GET" for r in Mock.requests),
-          "two reads and nothing else: no refresh, no prompt", str(paths))
-    check(path.read_bytes() == before, "auth.json is left as it was")
-
-    print("\nLogins: what the real CLI won't use, Tinybar leaves alone")
-    for name, entries in {
-        "an API key": {"xai::api_key": entry(mode="api_key")},
-        "an old web login": {SCOPE: entry(mode="web_login")},
-        "the same under its older name": {SCOPE: entry(mode="grok")},
-        "another deployment's login": {"https://idp.example.com::client": entry(oidc_issuer="https://idp.example.com")},
-        "an old web login beside an older good one": {SCOPE: entry(mode="web_login"), LEGACY_SCOPE: entry(token="mock-other-account")},
-    }.items():
-        strange = root / re.sub(r"\W+", "-", name)
-        write_login(strange, entries)
-        answer = cli_billing(binary, strange, base)
-        check("error" in answer, f"{name}: the real CLI won't read billing with it", str(answer)[:200])
-        Mock.requests.clear()
-        error, *_ = tinybar(strange, base)
-        check(error == "Not signed in" and not Mock.requests, f"{name}: Tinybar stays signed out and sends nothing", str(error))
-
-    print("\nLogins: the rest")
-    legacy = root / "legacy"
-    write_login(legacy, {LEGACY_SCOPE: entry(token="mock-legacy-token")})
-    answer = cli_billing(binary, legacy, base)
-    check("result" in answer, "the real CLI still uses a login under the older scope", str(answer)[:200])
-    Mock.requests.clear()
-    error, _, windows, _ = tinybar(legacy, base)
-    check(error is None and windows and all(r["headers"].get("authorization") == "Bearer mock-legacy-token" for r in Mock.requests),
-          "and so does Tinybar", str(error))
-    expired = root / "expired"
-    write_login(expired, {SCOPE: entry(expires_at=stamp(NOW - timedelta(minutes=1)))})
-    Mock.requests.clear()
-    error, *_ = tinybar(expired, base)
-    check(error == "Login expired" and not Mock.requests, "an expired login sends nothing and says so, for the CLI to renew", str(error))
-    custom = root / "custom"
-    write_login(custom, {SCOPE: entry()})
-    (custom / ".grok/config.toml").write_text('[grok_com_config.oidc]\nissuer = "https://idp.example.com"\n')
-    Mock.requests.clear()
-    error, *_ = tinybar(custom, base)
-    check(error == "Not signed in" and not Mock.requests, "a custom deployment is left to the CLI", str(error))
-    error, *_ = tinybar(home, "https://proxy.example.com/v1")
-    check(error == "Not signed in", "a login isn't sent to another server, even if the CLI is pointed at one", str(error))
-    Mock.settings, kept = {"subscription_tier_display": ""}, Mock.settings
-    _, plan, windows, _ = tinybar(home, base)
-    check(not plan and windows, "no plan name still shows the limits", str(plan))
-    Mock.settings = kept
 
 
 def live(root):
     print("\nThe live services")
-    for path in ("billing?format=credits", "settings"):
-        request = urllib.request.Request(f"{LIVE}/{path}", headers={
-            "Authorization": f"Bearer {INVALID}", "X-XAI-Token-Auth": "xai-grok-cli", "User-Agent": "Tinybar", "Accept": "application/json"})
-        try:
-            urllib.request.urlopen(request, timeout=20)
-            check(False, f"{path}: an invalid token is refused")
-        except urllib.error.HTTPError as error:
-            body = json.loads(error.read() or b"{}")
-            check(error.code == 401 and "error" in body, f"{path}: an invalid token gets 401", f"{error.code} {body}")
-    home = root / "live"
-    write_login(home, {SCOPE: entry(token=INVALID)})
-    error, *_ = tinybar(home)
-    check(error == "Login expired", "through Tinybar itself, that reads as an expired login", str(error))
     page = json.load(urllib.request.urlopen(urllib.request.Request(
         "https://status.x.ai/api/status", headers={"User-Agent": "Tinybar", "Accept": "application/json"}), timeout=20))
     grok = next((p for p in page.get("products", []) if p.get("id") == "grok"), {})
@@ -650,7 +496,7 @@ def tinybar_rows(grok_home, scratch):
     db = scratch / "tinybar.sqlite"
     env = {"PATH": "/usr/bin:/bin", "HOME": str(empty), "CFFIXED_USER_HOME": str(empty),
            "GROK_HOME": str(grok_home), "CODEX_HOME": str(empty), "CLAUDE_CONFIG_DIR": str(empty),
-           "XDG_DATA_HOME": str(empty)}
+           "XDG_DATA_HOME": str(empty), "TINYBAR_REMOTE_HOSTS": ""}
     run = subprocess.run([BIN / "tinybar-cli", "ingest", db], env=env, capture_output=True, text=True, timeout=120)
     if run.returncode:
         raise SystemExit(f"Tinybar ingest failed: {run.stderr}")
@@ -809,8 +655,6 @@ def main():
     try:
         binary = install(root)
         live(root)
-        differential(root, binary, base)
-        logins(root, binary, base)
         history(root / "history", binary, base)
     finally:
         for client in list(Grok.running):

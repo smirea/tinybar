@@ -127,11 +127,11 @@ private struct GrokFixture {
     let helper = try #require(rows.first { $0.model == "grok-4.5-served" })
     #expect(helper.tokens.total == 900)
     #expect(helper.reportedCost == 0.4)
-    #expect(!helper.hasUnpriced)
+    #expect(!PriceTable.empty.isPartlyPriced(helper))
     let parent = try #require(rows.first { $0.model == "grok-4.6-served" })
     #expect(parent.tokens.total == 5870)
     #expect(parent.reportedCost == 3.5)
-    #expect(parent.hasUnpriced)
+    #expect(PriceTable.empty.isPartlyPriced(parent))
     let date = Date(timeIntervalSince1970: 1_796_074_882)
     let usage = UsageSummary.build(rows: rows, range: .today, prices: .empty, now: date)
     #expect(usage.cost == 3.9 && usage.hasUnpriced)
@@ -154,7 +154,6 @@ private struct GrokFixture {
     #expect(row.project == f.checkout.path)
     #expect(row.tokens.total == 320)
     #expect(PriceTable.empty.cost(row) == nil)
-    #expect(row.hasUnpriced)
 }
 
 @Test func grokIngestAllOnlyChecksPathsFromTheWatcher() async throws {

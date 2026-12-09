@@ -255,7 +255,7 @@ public struct StatsSummary: Sendable {
             dayTotals[r.day, default: 0] += t
             let c = prices.cost(r)
             if let c { cost += c; priced = true }
-            let missingCost = c == nil || r.hasUnpriced
+            let missingCost = c == nil || prices.isPartlyPriced(r)
             unpriced = unpriced || missingCost
             if let i = barIndex[r.day] {
                 bars[i].tokens[r.provider, default: 0] += t
@@ -389,7 +389,7 @@ public struct StatsSummary: Sendable {
                                               speed: nil, speedSamples: 0, peakContext: 0)
             m.tokens += r.tokens.total
             let c = prices.cost(r)
-            m.cost = r.hasUnpriced ? nil : c.flatMap { c in m.cost.map { $0 + c } }
+            m.cost = prices.isPartlyPriced(r) ? nil : c.flatMap { c in m.cost.map { $0 + c } }
             models[id] = m
         }
         var speed: [String: (tokens: Int64, ms: Int64)] = [:]
