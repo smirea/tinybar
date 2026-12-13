@@ -5,7 +5,7 @@ Antigravity usage of other machines, read over SSH.
 
 - Hosts are in `Sources/TinybarCore/Usage/RemoteHosts.swift`: names from `~/.ssh/config` that connect without a prompt.
 - `RemoteLogs.swift` lists and streams `~/.claude/projects` and `~/.codex/{sessions,archived_sessions}` on each host.
-  Their cursors use paths like `/@mini/.claude/projects/…`. A host that is offline is skipped and caught up later.
+  Their cursors use paths like `/@devbox/.claude/projects/…`. A host that is offline is skipped and caught up later.
   Each remote log commits on its own, and one that fails or sends nothing for 30 s is skipped until the next ingest,
   so a flaky link (`devbox` is over Tailscale) never holds up or rolls back this Mac's logs. SSH compresses, which
   doubles a far host's throughput.
