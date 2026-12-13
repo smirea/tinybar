@@ -9,7 +9,7 @@ public enum RemoteHosts {
         if let hosts = ProcessInfo.processInfo.environment["TINYBAR_REMOTE_HOSTS"] {
             return hosts.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         }
-        return NSClassFromString("XCTestCase") == nil ? ["mini", "devbox"] : []
+        return NSClassFromString("XCTestCase") == nil ? ["devbox"] : []
     }()
     /// The machine of usage read from this Mac's own logs.
     public static let thisMac = ""

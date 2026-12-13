@@ -13,7 +13,7 @@ enum RemoteLogs {
     private static let retryAfter: TimeInterval = 60
     private static let downUntil = OSAllocatedUnfairLock(initialState: [String: Date]())
     fileprivate static let stallTimeout: TimeInterval = 30
-    // A host entry in ~/.ssh/config may open an interactive shell, as `mini` does; these make it run one command.
+    // A host entry in ~/.ssh/config may open an interactive shell, as `devbox` does; these make it run one command.
     // One shared connection per host keeps a read of each changed log cheap. Compression doubles how
     // fast a far host's logs come (measured over Tailscale to `devbox`): JSONL shrinks well.
     private static let sshOptions = [
