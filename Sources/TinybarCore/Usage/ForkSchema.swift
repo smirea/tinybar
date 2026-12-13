@@ -66,5 +66,21 @@ extension UsageStore {
             DELETE FROM fork_cursor WHERE path LIKE '%/updates.jsonl';
             """)
         }
+        if try db.run("SELECT 1 FROM sqlite_master WHERE name = 'fork_cursor'").isEmpty == false,
+           try db.run("SELECT 1 FROM fork_cursor WHERE path LIKE '%.db' LIMIT 1").isEmpty == false
+        {
+            // The fork read Antigravity's databases itself before upstream did (ADR 0017). Its rows are
+            // all the Gemini this store has, so they go, and upstream's reader counts the databases again
+            // (local and remote) from the start without double-counting.
+            try db.exec("""
+            DELETE FROM daily_usage WHERE provider = 'gemini';
+            DELETE FROM daily_long_context WHERE provider = 'gemini';
+            DELETE FROM fork_key WHERE record IN (SELECT id FROM fork_record WHERE provider = 'gemini');
+            DELETE FROM fork_record WHERE provider = 'gemini';
+            DELETE FROM fork_cursor WHERE path LIKE '%.db';
+            DELETE FROM gemini_cursor;
+            DELETE FROM gemini_response;
+            """)
+        }
     }
 }

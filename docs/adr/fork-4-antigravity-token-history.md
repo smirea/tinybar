@@ -1,38 +1,39 @@
-# Token history from Antigravity's own records, and the SSH hosts' Grok history
+# Antigravity token history extensions, and the SSH hosts' Grok and Antigravity history
 
-Token history and Stats didn't count Antigravity: Gemini had no local history Tinybar knew of, so a day spent in
-Antigravity looked idle and the combined totals were short by whatever it did.
+Before upstream added Antigravity CLI token history ([ADR 0017](0017-gemini-token-history.md)), the fork read
+Antigravity's conversation databases itself in `Usage/ForkHistory.swift` (and before [ADR 0015](0015-grok-token-history.md),
+Grok 1.x's session updates too). Both readers are now upstream's alone:
 
-T3 Code counts it: each conversation is a SQLite database whose `steps` and `gen_metadata` rows hold protobuf metadata
-with every model call's usage and ids. This covers the CLI, the IDE and the profiles T3 Code runs Antigravity with.
+- A store that counted Grok 1.x through the fork drops those rows once (`ForkSchema.swift`), and upstream's reader counts
+  the logs again from the start.
+- A store that counted Antigravity through the fork (`fork_cursor` entries ending in `.db`) drops those legacy Gemini rows
+  once (`ForkSchema.swift`), and upstream's `GeminiHistory` reader counts the databases again from the start (with its
+  incremental `sqlite3_blob_read` parser, 2 MB SQLite cache bound, and per-generation cursor).
 
-Tinybar reads them the same way, in `Usage/ForkHistory.swift`, into the same daily rows as the other logs. A database is
-read whole whenever it or its WAL changes, in place rather than copied (one can be close to 100 MB). A call is known by any
-of its ids, since Antigravity files it under its step and its generation, and a fuller later copy adds only the
-difference. Each conversation's workspace gives the project. Step rows name the model only by number, so the number is
-named from the same database's generation rows; newer models aren't in T3 Code's table.
+The fork keeps three extensions on top of upstream's `GeminiHistory`:
 
-The fork also read Grok's session updates this way until upstream did ([ADR 0015](0015-grok-token-history.md), ported
-from here with fixes for forked sessions and subagents). Grok is now upstream's reader alone. A store that counted Grok
-through the fork drops those rows once (`ForkSchema.swift`), and upstream's reader counts the logs again from the start.
-
-## Pricing
-
-Antigravity's Gemini, Claude and GPT models are priced from Google's, Anthropic's and OpenAI's models.dev tables.
-Thinking and variant suffixes (`-low`, `-medium`, `-high`, `-xhigh`, `-thinking`, `-tiered`, `-trial`) share the base
-model's price unless listed directly, and Google's names drop `-preview`. Models models.dev still doesn't list stay
-unpriced and surface a notice in the Usage panel with an Update action to refresh models.dev prices.
+1. **Auto-discovered local roots**: alongside `~/.gemini/antigravity-cli` and user-added folders in Settings → Other
+   logins, `GeminiHistory.conversationsRoots` also picks up T3 Code's Antigravity profiles
+   (`~/.t3/userdata/providers/antigravity/*/antigravity-acp`), `ANTIGRAVITY_DATA_DIR`, `~/.gemini/antigravity{,-ide,-backup}`,
+   and `~/.config/antigravity` whenever their `conversations` directory exists.
+2. **Remote SSH hosts**: `RemoteLogs.antigravityDatabases` finds changed databases on each host in `RemoteHosts`, copies
+   each changed one as a compressed `sqlite3 .backup` snapshot, and feeds it to upstream's `GeminiHistory.read` under that
+   host's `machine` name, sharing `gemini_cursor` and `gemini_response` with local databases so a conversation copied across
+   machines counts once.
+3. **Maker and variant pricing**: Antigravity's Gemini, Claude and GPT models are priced from Google's, Anthropic's and
+   OpenAI's models.dev tables. Thinking and variant suffixes (`-low`, `-medium`, `-high`, `-xhigh`, `-thinking`, `-tiered`,
+   `-trial`) share the base model's price unless listed directly, and Google's names drop `-preview`. Models models.dev
+   still doesn't list stay unpriced and surface a notice in the Usage panel with an Update action to refresh models.dev
+   prices.
 
 ## Consequences
 
 - Stats counts Antigravity's tokens and cost with the other Providers'. Activity still comes from Claude Code and Codex
-  only. Gemini charts in its spark's green, as its blue is Grok's.
-- The format is undocumented and T3 Code's reader is the reference. If it changes, a database reads as nothing until the
-  reader follows; it never stops the other sources.
-- The SSH hosts' history counts too, under each host (FORK.md). Their Grok sessions go through upstream's reader, streamed
-  like their Claude Code logs, with `grok_record` and its reported cost kept per machine. A long working directory that
-  Grok names only in a `.cwd` file there has no Project. Antigravity's databases can't be opened over SSH, so each one
-  that changed is snapshotted there with `sqlite3 .backup` (read-only, so a write mid-copy can't tear it), sent
-  compressed, read here and deleted. The first read of a host copies all of them (about 430 MB, two minutes for
-  `mini`); later ones copy only conversations that changed. A response already counted on another machine, as a copied
-  session holds it, counts once, under the machine first read.
+  only. Upstream also adopted Gemini's spark green (`#00B95C`) and grok.com's blue (`#1084FE`).
+- The SSH hosts' Grok 1.x sessions continue to go through upstream's reader, streamed like their Claude Code logs, with
+  `grok_record` and its reported cost kept per machine. A long working directory that Grok names only in a `.cwd` file
+  there has no Project.
+- Antigravity's databases can't be opened over SSH, so each one that changed is snapshotted there with `sqlite3 .backup`
+  (read-only, so a write mid-copy can't tear it), sent compressed, read here and deleted. Later polls only copy databases
+  whose size/mtime or WAL changed, and only read generations past `gemini_cursor.next`. A response already counted on
+  another machine counts once, under the machine first read.

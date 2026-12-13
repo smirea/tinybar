@@ -1,10 +1,10 @@
 import Foundation
 
-/// Counts Antigravity's and Grok Build 2.0's history into the same daily rows as Claude Code's and
-/// Codex's logs, and `RemoteHosts`' Grok 1.x history through upstream's reader (fork ADRs 4 and 5). Kept apart from
-/// `UsageStore.swift` so the daily rebase onto upstream stays clean; `ingestAll` calls in once.
+/// Counts Grok Build 2.0's history (fork ADR 5) and `RemoteHosts`' Grok 1.x and Antigravity
+/// history through upstream's readers (fork ADR 4). Kept apart from `UsageStore.swift` so the daily
+/// rebase onto upstream stays clean; `ingestAll` calls in once.
 extension UsageStore {
-    /// `fork_cursor`: each read database's stamp. `fork_record`: what was counted for each response,
+    /// `fork_cursor`: each read file's stamp. `fork_record`: what was counted for each response,
     /// so a later, fuller read of the same one adds only the difference. `fork_key`: every id a
     /// response is known by. Stores from before upstream read Grok also have a `cost_micros` column,
     /// left unused.
@@ -26,12 +26,11 @@ extension UsageStore {
     CREATE TABLE IF NOT EXISTS fork_key (key TEXT PRIMARY KEY, record INTEGER NOT NULL) WITHOUT ROWID;
     """
 
-    /// Reads what changed since the last call, here and on `RemoteHosts`. A database that can't be
-    /// read is left for the next one and doesn't stop the others. Returns the responses added.
+    /// Reads what changed since the last call, here and on `RemoteHosts`. A file or database that
+    /// can't be read is left for the next one and doesn't stop the others. Returns the responses added.
     @discardableResult
     func ingestForkHistory(
-        antigravityRoots: [URL] = AntigravityHistory.conversationRoots(),
-        grokBuildRoot: URL = GrokBuildHistory.sessionsRoot(),
+        grokBuildRoot: URL? = GrokBuildHistory.sessionsRoot(),
         hosts: [String] = RemoteHosts.all) throws -> Int
     {
         try db.exec(Self.forkHistorySchema)
@@ -40,13 +39,15 @@ extension UsageStore {
         for root in RemoteLogs.grokRoots(hosts) {
             added += try ingestGrok(root: root, only: nil).recordsAdded
         }
-        for path in GrokBuildHistory.usageFiles(in: grokBuildRoot) {
-            guard let stamp = Self.stamp(path) else { continue }
-            let key = Self.stampKey(stamp, nil)
-            guard try forkCursor(path)?.stamp != key, let records = GrokBuildHistory.read(usageFile: path) else { continue }
-            try db.transaction {
-                added += try count(records, provider: .grok, machine: RemoteHosts.thisMac)
-                try saveForkCursor(path, stamp: key, offset: 0)
+        if let grokBuildRoot {
+            for path in GrokBuildHistory.usageFiles(in: grokBuildRoot) {
+                guard let stamp = Self.stamp(path) else { continue }
+                let key = Self.stampKey(stamp, nil)
+                guard try forkCursor(path)?.stamp != key, let records = GrokBuildHistory.read(usageFile: path) else { continue }
+                try db.transaction {
+                    added += try count(records, provider: .grok, machine: RemoteHosts.thisMac)
+                    try saveForkCursor(path, stamp: key, offset: 0)
+                }
             }
         }
         for host in hosts {
@@ -61,41 +62,42 @@ extension UsageStore {
                 }
             }
         }
-        for path in AntigravityHistory.databases(in: antigravityRoots) {
-            guard let stamp = Self.stamp(path) else { continue }
-            let key = Self.stampKey(stamp, Self.stamp(path + "-wal"))
-            guard try forkCursor(path)?.stamp != key, let records = AntigravityHistory.read(database: path) else { continue }
-            try db.transaction {
-                added += try count(records, provider: .gemini, machine: RemoteHosts.thisMac)
-                try saveForkCursor(path, stamp: key, offset: 0)
-            }
-        }
         for host in hosts {
             for database in RemoteLogs.antigravityDatabases(host) ?? [] {
-                let key = Self.stampKey(database.stamp, database.wal)
-                guard try forkCursor(database.path)?.stamp != key, let records = Self.readRemote(database) else { continue }
+                let signature = "\(database.stamp.size):\(database.stamp.mtime)"
+                    + (database.wal.map { "/\($0.size):\($0.mtime)" } ?? "")
+                let cursor = try db.run("SELECT inode, stamp, next FROM gemini_cursor WHERE path = ?", [.text(database.path)]).first
+                let sameFile = cursor?[0].int == database.stamp.inode
+                if sameFile, cursor?[1].text == signature { continue }
+                let next = sameFile ? cursor?[2].int ?? 0 : 0
+                guard let reading = Self.readRemoteGemini(database, from: next) else { continue }
                 try db.transaction {
-                    added += try count(records, provider: .gemini, machine: host)
-                    try saveForkCursor(database.path, stamp: key, offset: 0)
+                    for row in reading.rows {
+                        try db.run("INSERT OR IGNORE INTO gemini_response (key) VALUES (?)", [.text(row.key)])
+                        guard db.changes > 0 else { continue }
+                        try addTokens(day: DayKey.string(for: row.record.timestamp), provider: .gemini, model: row.record.model,
+                                      project: projects.project(for: row.record.cwd), machine: host, row.record.tokens)
+                        added += 1
+                    }
+                    try db.run("INSERT OR REPLACE INTO gemini_cursor (path, inode, stamp, next) VALUES (?, ?, ?, ?)",
+                               [.text(database.path), .int(database.stamp.inode), .text(signature), .int(reading.next)])
                 }
             }
         }
         return added
     }
 
-    /// A remote conversation's usage, read from a snapshot copied here and removed after. It isn't
-    /// kept: a database that changed is copied whole again anyway.
-    private static func readRemote(_ database: RemoteLogs.RemoteDatabase) -> [HistoryRecord]? {
+    /// A remote conversation's usage, read through upstream's `GeminiHistory` from a snapshot copied
+    /// here and removed after.
+    private static func readRemoteGemini(_ database: RemoteLogs.RemoteDatabase, from start: Int64) -> GeminiHistory.Reading? {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tinybar-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: dir) }
-        // The file's name is the conversation's id, and its time stands in for a response's that has none.
+        // Keep the file's basename so `GeminiHistory.read` derives the same fallback key.
         let copy = dir.appendingPathComponent((database.path as NSString).lastPathComponent)
         guard (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil,
-              (try? RemoteLogs.copyDatabase(database.path, to: copy)) != nil,
-              (try? FileManager.default.setAttributes(
-                  [.modificationDate: Date(timeIntervalSince1970: Double(database.stamp.mtime) / 1000)], ofItemAtPath: copy.path)) != nil
+              (try? RemoteLogs.copyDatabase(database.path, to: copy)) != nil
         else { return nil }
-        return AntigravityHistory.read(database: copy.path)
+        return GeminiHistory.read(database: copy, from: start)
     }
 
     /// Adds each record, or what it holds beyond the copy already counted. Returns the new ones.
@@ -151,7 +153,7 @@ extension UsageStore {
         try db.run("INSERT OR REPLACE INTO fork_cursor (path, stamp, offset) VALUES (?, ?, ?)", [.text(path), .text(stamp), .int(offset)])
     }
 
-    /// A database's WAL holds its newest rows, so it is part of the database's stamp.
+    /// A file's stamp, with an optional WAL beside it.
     private static func stampKey(_ file: FileStamp, _ wal: FileStamp?) -> String {
         "\(file.inode):\(file.size):\(file.mtime)" + (wal.map { "/\($0.size):\($0.mtime)" } ?? "")
     }
@@ -160,21 +162,26 @@ extension UsageStore {
 /// `tinybar-cli history`: what the Antigravity reader finds, without a store.
 public enum HistoryReaders {
     public static func summaries() -> [(String, [String])] {
-        let roots = AntigravityHistory.conversationRoots()
-        let databases = AntigravityHistory.databases(in: roots)
-        var records: [HistoryRecord] = []
-        var unreadable: [String] = []
-        for path in databases {
-            if let r = AntigravityHistory.read(database: path) { records += r } else { unreadable.append(path) }
-        }
+        let roots = GeminiHistory.conversationsRoots()
+        let databases = roots.flatMap { root in
+            ((try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? [])
+                .filter { $0.hasSuffix(".db") }
+                .map { root.appendingPathComponent($0).path }
+        }.sorted()
         var byModel: [String: (count: Int, tokens: TokenCounts)] = [:]
         var seen = Set<String>()
-        for r in records where r.keys.allSatisfy({ !seen.contains($0) }) {
-            r.keys.forEach { seen.insert($0) }
-            var entry = byModel[r.model] ?? (0, TokenCounts())
-            entry.count += 1
-            entry.tokens += r.tokens
-            byModel[r.model] = entry
+        var unreadable: [String] = []
+        for path in databases {
+            guard let reading = GeminiHistory.read(database: URL(fileURLWithPath: path), from: 0) else {
+                unreadable.append(path)
+                continue
+            }
+            for row in reading.rows where seen.insert(row.key).inserted {
+                var entry = byModel[row.record.model] ?? (0, TokenCounts())
+                entry.count += 1
+                entry.tokens += row.record.tokens
+                byModel[row.record.model] = entry
+            }
         }
         let lines = byModel.sorted { $0.value.tokens.total > $1.value.tokens.total }.map { model, e in
             "\(model): \(e.count) responses, \(e.tokens.total) tokens (in \(e.tokens.input), out \(e.tokens.output), cache r/w \(e.tokens.cacheRead)/\(e.tokens.cacheWrite))"
