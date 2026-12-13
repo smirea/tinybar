@@ -111,7 +111,7 @@ private final class CountedPricesProtocol: URLProtocol, @unchecked Sendable {
     defer { try? FileManager.default.removeItem(at: dir) }
     let cache = dir.appendingPathComponent("prices.json")
     let now = Date().timeIntervalSinceReferenceDate
-    let older = #"{"format":2,"fetchedAt":\#(now),"lastAttempt":\#(now),"prices":{"codex":{"m":{"input":2,"output":10}}}}"#
+    let older = #"{"format":3,"fetchedAt":\#(now),"lastAttempt":\#(now),"prices":{"codex":{"m":{"input":2,"output":10}}}}"#
     try Data(older.utf8).write(to: cache)
     let configuration = URLSessionConfiguration.ephemeral
     configuration.protocolClasses = [CountedPricesProtocol.self]

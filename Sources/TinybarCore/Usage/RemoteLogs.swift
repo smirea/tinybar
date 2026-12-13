@@ -152,14 +152,14 @@ enum RemoteLogs {
     }
 
     /// Antigravity's conversation databases on `host`, found in the folders
-    /// `AntigravityHistory.conversationRoots` searches here. Nil when the host doesn't answer.
+    /// `GeminiHistory.conversationsRoots` searches here. Nil when the host doesn't answer.
     static func antigravityDatabases(_ host: String) -> [RemoteDatabase]? {
         guard isUp(host) else { return nil }
         let roots = ["antigravity", "antigravity-cli", "antigravity-ide", "antigravity-backup"].map { ".gemini/\($0)" }
             + [".config/antigravity", ".t3/userdata/providers/antigravity/*/antigravity-acp"]
         let command = """
-        for r in \(roots.joined(separator: " ")); do [ -d "$r/conversations" ] && r="$r/conversations"; [ -d "$r" ] && \
-        find -H "$r" -mindepth 1 -name '.*' -prune -o -type f \\( -name '*.db' -o -name '*.db-wal' \\) -exec stat -f '%i %z %Fm %N' {} +; \
+        for r in \(roots.joined(separator: " ")); do [ -d "$r/conversations" ] && \
+        find -H "$r/conversations" -mindepth 1 -name '.*' -prune -o -type f \\( -name '*.db' -o -name '*.db-wal' \\) -exec stat -f '%i %z %Fm %N' {} +; \
         done 2>/dev/null; exit 0
         """
         guard let output = output(host, command) else {

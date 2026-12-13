@@ -71,11 +71,11 @@ import Testing
     let child = turn("usage:child:13:0:1796826818300", "2026-12-09T14:33:38.302713+00:00", input: 21249, cached: 7168, output: 26)
     try session("parent", [first, child])
     let store = try UsageStore(path: root.appendingPathComponent("db.sqlite"))
-    #expect(try await store.ingestForkHistory(antigravityRoots: [], grokBuildRoot: root, hosts: []) == 2)
+    #expect(try await store.ingestForkHistory(grokBuildRoot: root, hosts: []) == 2)
     // A fork copies the turns with their ids; a resume adds new ones.
     try session("fork", [first, turn("t2", "2026-12-09T14:33:58.535411+00:00", input: 30140, cached: 29952, output: 45, calls: 3)])
-    #expect(try await store.ingestForkHistory(antigravityRoots: [], grokBuildRoot: root, hosts: []) == 1)
-    #expect(try await store.ingestForkHistory(antigravityRoots: [], grokBuildRoot: root, hosts: []) == 0)
+    #expect(try await store.ingestForkHistory(grokBuildRoot: root, hosts: []) == 1)
+    #expect(try await store.ingestForkHistory(grokBuildRoot: root, hosts: []) == 0)
     // Reopening runs the fork's migrations, which must take these for nothing older.
     let rows = try await UsageStore(path: root.appendingPathComponent("db.sqlite")).daily(since: "0000", provider: .grok)
     let tokens = rows.reduce(TokenCounts()) { var t = $0; t += $1.tokens; return t }
@@ -84,4 +84,33 @@ import Testing
     #expect(tokens.input == uncached)
     #expect(tokens.output == 31 + 26 + 45)
     #expect(rows.allSatisfy { $0.project == "repo" && $0.model == "grok-4.7" }, "the session's folder is its project")
+}
+
+@Test func forkMigrationDropsLegacyAntigravityRowsOnceWithoutTouchingGrokBuild() async throws {
+    let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let path = dir.appendingPathComponent("usage.sqlite")
+    _ = try UsageStore(path: path)
+    let db = try SQLiteDB(path: path.path)
+    try db.exec("""
+    \(UsageStore.forkHistorySchema)
+    INSERT INTO fork_cursor (path, stamp, offset) VALUES ('/Users/me/.gemini/antigravity-cli/conversations/c1.db', '1:2:3', 0);
+    INSERT INTO fork_cursor (path, stamp, offset) VALUES ('/Users/me/.grok/agent-host/sessions/s1/usage.json', '4:5:6', 0);
+    INSERT INTO fork_record (id, day, provider, model, project, input, output, cache_write, cache_read, machine)
+    VALUES (1, '2026-12-09', 'gemini', 'gemini-4-neon', '/p', 100, 10, 0, 0, ''),
+           (2, '2026-12-09', 'grok', 'grok-4.7', '/p', 200, 20, 0, 0, '');
+    INSERT INTO fork_key (key, record) VALUES ('antigravity:7:r1', 1), ('grok2:t1:grok-4.7', 2);
+    INSERT INTO daily_usage (day, provider, model, project, machine, input, output, cache_write, cache_read)
+    VALUES ('2026-12-09', 'gemini', 'gemini-4-neon', '/p', '', 100, 10, 0, 0),
+           ('2026-12-09', 'grok', 'grok-4.7', '/p', '', 200, 20, 0, 0);
+    """)
+    let reopened = try UsageStore(path: path)
+    #expect(try await reopened.daily(since: "0000", provider: .gemini).isEmpty)
+    #expect(try await reopened.daily(since: "0000", provider: .grok).first?.tokens.input == 200)
+    #expect(try db.run("SELECT path FROM fork_cursor").compactMap { $0[0].text } == ["/Users/me/.grok/agent-host/sessions/s1/usage.json"])
+    // Subsequent opens keep new upstream-ingested Gemini rows intact.
+    try db.exec("INSERT INTO daily_usage (day, provider, model, project, machine, input, output, cache_write, cache_read) VALUES ('2026-12-10', 'gemini', 'gemini-4-neon', '/p', '', 300, 30, 0, 0);")
+    let again = try UsageStore(path: path)
+    #expect(try await again.daily(since: "0000", provider: .gemini).first?.tokens.input == 300)
 }

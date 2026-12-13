@@ -3,9 +3,10 @@ import SQLite3
 
 /// Antigravity CLI conversations, one SQLite database each (SPEC §9, ADR 0017).
 public enum GeminiHistory {
-    /// The default state folder's conversations, then those of added folders agy keeps its state in.
+    /// The default state folder's conversations, those of added folders agy keeps its state in, and
+    /// the fork's auto-discovered folders (T3 Code profiles, IDE/backup folders, `ANTIGRAVITY_DATA_DIR`).
     public static func conversationsRoots(added: [URL] = AddedLoginFolders.urls()) -> [URL] {
-        LogFolderKind.antigravity.logRoots(added: added)
+        Paths.unique(LogFolderKind.antigravity.logRoots(added: added) + AntigravityHistory.extraConversationRoots())
     }
 
     /// The conversation database a changed path belongs to: `<id>.db` itself or its WAL.

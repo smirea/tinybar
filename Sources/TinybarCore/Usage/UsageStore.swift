@@ -274,12 +274,14 @@ public actor UsageStore {
         only: Set<String>? = nil,
         progress: (@Sendable (IngestProgress) -> Void)? = nil) throws -> IngestResult
     {
-        try ingestAll(only: only, grokRoot: GrokHistory.sessionsRoot(), geminiRoots: GeminiHistory.conversationsRoots(), progress: progress)
+        try ingestAll(only: only, grokRoot: GrokHistory.sessionsRoot(), geminiRoots: GeminiHistory.conversationsRoots(),
+                      grokBuildRoot: GrokBuildHistory.sessionsRoot(), progress: progress)
     }
 
     @discardableResult
     func ingestAll(
         only: Set<String>?, grokRoot: URL, geminiRoots: [URL] = GeminiHistory.conversationsRoots(),
+        grokBuildRoot: URL? = nil,
         openCodeDatabase: URL? = OpenCodeData().database,
         progress: (@Sendable (IngestProgress) -> Void)? = nil
     ) throws -> IngestResult {
@@ -295,7 +297,7 @@ public actor UsageStore {
         }
         // A store from before OpenCode reads its history once in the child process first.
         if try hasCompletedOpenCodeImport() { total.recordsAdded += try ingestOpenCode(database: openCodeDatabase) }
-        total.recordsAdded += (try? ingestForkHistory()) ?? 0
+        total.recordsAdded += (try? ingestForkHistory(grokBuildRoot: grokBuildRoot)) ?? 0
         try pruneClaudeMessagesDaily()
         return total
     }
