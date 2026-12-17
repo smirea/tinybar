@@ -152,6 +152,25 @@ private func build(_ readings: [LimitReading], usage rows: [DailyUsage], stats: 
     #expect(v.windows == 3)
 }
 
+@Test func detailLabelsShowMonthlyPricesForKnownTiersOnly() {
+    #expect(PlanPrice.label(provider: .claude, plan: "Max") == "Max · $100/mo")
+    #expect(PlanPrice.label(provider: .claude, plan: "Ultra") == "Ultra · $200/mo")
+    #expect(PlanPrice.label(provider: .codex, plan: "Pro") == "Pro · $200/mo")
+    #expect(PlanPrice.label(provider: .grok, plan: "Ultra") == "Ultra · $200/mo")
+    #expect(PlanPrice.label(provider: .cursor, plan: "Pro+") == "Pro+ · $60/mo")
+    #expect(PlanPrice.label(provider: .copilot, plan: "Pro+") == "Pro+ · $39/mo")
+    #expect(PlanPrice.label(provider: .cursor, plan: "Hobby") == "Hobby · $0/mo")
+    #expect(PlanPrice.label(provider: .codex, plan: "Team") == "Team")
+    #expect(PlanPrice.label(provider: .claude, plan: "2 accounts") == "2 accounts")
+}
+
+@Test func freePlansHaveNoPerDollarFigures() throws {
+    let value = try #require(build([reading(reset: at(10), used: 50, read: at(5), plan: "Free")], usage: [usage(4, 100)], plan: "Free", now: at(5)))
+    #expect(value.monthlyPrice == 0)
+    #expect(value.perDollar == nil)
+    #expect(value.models.allSatisfy { $0.tasksPerDollar == nil })
+}
+
 @Test func aPlanWithoutAKnownPriceHasNoPerDollarFigures() throws {
     let v = try #require(build([reading(reset: at(10), used: 50, read: at(5), plan: "Team")], usage: [usage(4, 100)], plan: "Team", now: at(5)))
     #expect(v.fullWindow == 200)

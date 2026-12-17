@@ -634,7 +634,7 @@ private struct AccountRow: View {
                                 .foregroundStyle(provider.color)
                         }
                         if let plan = account.snapshot?.plan {
-                            Text(plan).foregroundStyle(.secondary)
+                            Text(PlanPrice.label(provider: provider, plan: plan)).foregroundStyle(.secondary)
                         }
                     }
                     .font(.system(size: 11))
@@ -736,8 +736,19 @@ private struct Hero: View {
                     .font(.system(size: 22, weight: .bold, design: .rounded))
                     .tracking(-0.4)
                 if let plan = snapshot?.plan {
-                    Text(plan).font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
+                    Text(PlanPrice.label(provider: id, plan: plan))
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(.secondary)
                 }
+                Button { NSWorkspace.shared.open(snapshot?.workspaceBillingURL ?? id.billingURL) } label: {
+                    HStack(spacing: 4) {
+                        Text("Open billing page")
+                        Image(systemName: "arrow.up.right").imageScale(.small)
+                    }
+                }
+                .controlSize(.small)
+                .padding(.top, 4)
+                .help("Opens \(id.displayName) billing for the account signed in to your browser.")
             }
             Spacer(minLength: 0)
         }

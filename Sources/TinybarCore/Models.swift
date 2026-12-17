@@ -21,6 +21,18 @@ public enum ProviderID: String, Codable, Sendable, CaseIterable, Comparable {
         }
     }
 
+    public var billingURL: URL {
+        switch self {
+        case .claude: URL(string: "https://claude.ai/settings/billing")!
+        case .codex: URL(string: "https://chatgpt.com/#settings/Billing")!
+        case .gemini: URL(string: "https://one.google.com/settings")!
+        case .cursor: URL(string: "https://cursor.com/dashboard/billing")!
+        case .opencode: URL(string: "https://opencode.ai/console/go")!
+        case .copilot: URL(string: "https://github.com/settings/billing")!
+        case .grok: URL(string: "https://grok.com/dashboard/billing")!
+        }
+    }
+
     /// The CLI Tinybar reads through, where there is one.
     public var cliCommand: String? {
         switch self {
@@ -188,6 +200,8 @@ public enum DataSource: String, Codable, Sendable, Hashable {
 public struct ProviderSnapshot: Codable, Sendable, Hashable {
     public var provider: ProviderID
     public var plan: String?
+    /// OpenCode Console scopes billing to the workspace used for this reading.
+    public internal(set) var workspaceBillingURL: URL?
     public var windows: [LimitWindow]
     public var credits: Credits?
     public var bankedResets: [BankedReset]?

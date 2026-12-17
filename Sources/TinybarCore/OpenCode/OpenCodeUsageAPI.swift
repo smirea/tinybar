@@ -52,7 +52,12 @@ enum OpenCodeUsageAPI {
             throw ProviderError.unexpected("Unexpected OpenCode usage response")
         }
         guard let usage = report?.usage else { throw noSubscription }
-        return try snapshot(from: usage)
+        var snapshot = try snapshot(from: usage)
+        if let id = login.workspaceID, id.hasPrefix("org_") || id.hasPrefix("wrk_") {
+            snapshot.workspaceBillingURL = URL(string: "https://opencode.ai/console")!
+                .appending(component: id).appending(path: "settings/billing")
+        }
+        return snapshot
     }
 
     // MARK: Mapping

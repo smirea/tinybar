@@ -211,7 +211,9 @@ private func fetch(key: String) async throws -> ProviderSnapshot {
         value: #"{"type":"key","key":"workspace","metadata":{"server":"https://opencode.ai/console","orgID":"wrk_anomaly"}}"#)
     let session = mockedSession()
     defer { session.invalidateAndCancel() }
-    #expect(try await OpenCodeProvider(data: fixture.data, session: session).fetch().windows.count == 3)
+    let snapshot = try await OpenCodeProvider(data: fixture.data, session: session).fetch()
+    #expect(snapshot.windows.count == 3)
+    #expect(snapshot.workspaceBillingURL?.absoluteString == "https://opencode.ai/console/wrk_anomaly/settings/billing")
 }
 
 // MARK: Login
