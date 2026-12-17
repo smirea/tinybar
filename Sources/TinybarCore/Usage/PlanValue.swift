@@ -47,15 +47,31 @@ extension LimitReading {
 public enum PlanPrice {
     public static func monthly(provider: ProviderID, plan: String?) -> Double? {
         switch (provider, plan?.lowercased()) {
+        case (_, "free"), (.cursor, "hobby"): 0
         case (.claude, "pro"): 20
-        case (.claude, "max 5x"): 100
-        case (.claude, "max 20x"): 200
+        case (.claude, "max"), (.claude, "max 5x"): 100
+        case (.claude, "ultra"), (.claude, "max 20x"): 200
         case (.codex, "go"): 8
         case (.codex, "plus"): 20
         case (.codex, "prolite"): 100
         case (.codex, "pro"): 200
+        case (.cursor, "pro"): 20
+        case (.cursor, "pro+"): 60
+        case (.cursor, "ultra"): 200
+        case (.copilot, "pro"): 10
+        case (.copilot, "pro+"): 39
+        case (.copilot, "max"): 100
+        case (.grok, "plus"): 8
+        case (.grok, "premium"): 30
+        case (.grok, "super"): 100
+        case (.grok, "ultra"): 200
         default: nil
         }
+    }
+
+    public static func label(provider: ProviderID, plan: String) -> String {
+        guard let price = monthly(provider: provider, plan: plan) else { return plan }
+        return "\(plan) · $\(price.formatted())/mo"
     }
 }
 
@@ -267,7 +283,7 @@ public struct PlanValue: Sendable, Equatable {
     }
 
     private static func perDollar(full: Double?, price: Double?) -> Double? {
-        guard let full, let price else { return nil }
+        guard let full, let price, price > 0 else { return nil }
         return full * weeksPerMonth / price
     }
 

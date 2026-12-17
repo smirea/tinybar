@@ -159,7 +159,9 @@ view, so switching never resizes anything. Only the page in view is built, and t
      four-colour spark (its green where a chart needs one colour, as its blue would match Grok's),
      Cursor grey, and OpenCode teal, Copilot purple and Grok blue (grok.com's accent), as their marks are monochrome too.
 2. **Provider page**:
-   - Large rings with the tightest % left, name and plan.
+   - Large rings with the tightest % left, name and plan. Known plans show their US monthly list
+     price beside the name, per Account when there are several. **Open billing page** below opens
+     the Provider's billing settings in the default browser, even when the plan is unknown.
    - A banner per Incident: status light, title, severity and affected components, when it was
      last updated and on which status page. Clicking it opens the incident. Its ✕ quiets it: the
      banner shrinks in place to one line (light and title), and the Overview row and menu bar
