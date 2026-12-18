@@ -25,7 +25,7 @@ public enum ProviderID: String, Codable, Sendable, CaseIterable, Comparable {
         switch self {
         case .claude: URL(string: "https://claude.ai/settings/billing")!
         case .codex: URL(string: "https://chatgpt.com/#settings/Billing")!
-        case .gemini: URL(string: "https://one.google.com/settings")!
+        case .gemini: URL(string: "https://one.google.com/manage-membership")!
         case .cursor: URL(string: "https://cursor.com/dashboard/billing")!
         case .opencode: URL(string: "https://opencode.ai/console/go")!
         case .copilot: URL(string: "https://github.com/settings/billing")!

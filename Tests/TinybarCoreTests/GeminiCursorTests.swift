@@ -40,6 +40,21 @@ private let agyReport = #"""
     #expect(AntigravityCLI.failure(stderr: "Offline\nmore details") == .unexpected("agy usage: Offline"))
 }
 
+@Test func googleMembershipUsesTheTierIDForUltraPricing() {
+    #expect(PlanPrice.monthly(provider: .gemini, plan: "Google AI Plus") == 4.99)
+    #expect(PlanPrice.monthly(provider: .gemini, plan: "Google AI Pro") == 19.99)
+    let ultra = AntigravityCLI.planName(id: "g1-ultra-tier", name: "Google AI Ultra")
+    let lite = AntigravityCLI.planName(id: "g1-ultra-lite-tier", name: "Google AI Ultra")
+    #expect(ultra == "Google AI Ultra 20x")
+    #expect(lite == "Google AI Ultra 5x")
+    #expect(PlanPrice.monthly(provider: .gemini, plan: ultra) == 199.99)
+    #expect(PlanPrice.monthly(provider: .gemini, plan: lite) == 99.99)
+    let unknown = AntigravityCLI.planName(id: nil, name: "Google AI Ultra")
+    #expect(unknown == "Google AI Ultra")
+    #expect(PlanPrice.monthly(provider: .gemini, plan: unknown) == nil)
+    #expect(ProviderID.gemini.billingURL.absoluteString == "https://one.google.com/manage-membership")
+}
+
 // MARK: Cursor (usage-summary)
 
 private func cursorSummary(_ json: String) throws -> ProviderSnapshot {

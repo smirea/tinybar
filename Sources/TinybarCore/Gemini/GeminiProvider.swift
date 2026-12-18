@@ -19,10 +19,9 @@ public struct GeminiProvider: UsageProvider {
 
     public func fetch() async throws -> ProviderSnapshot {
         guard let executable = AntigravityCLI.locate() else { throw ProviderError.notConfigured }
-        let output = try await Task.detached(priority: .utility) {
-            try AntigravityCLI.runUsage(executable: executable)
+        return try await Task.detached(priority: .utility) {
+            try AntigravityCLI.readSnapshot(executable: executable)
         }.value
-        return try AntigravityCLI.snapshot(fromUsageReport: output)
     }
 }
 
@@ -31,6 +30,46 @@ enum AntigravityCLI {
 
     static func locate() -> String? {
         Paths.locateCLI("agy")
+    }
+
+    static func readSnapshot(executable: String) throws -> ProviderSnapshot {
+        var snapshot = try snapshot(fromUsageReport: runUsage(executable: executable))
+        // Only ask ACP after usage confirms a login. Older CLIs can report limits without a tier.
+        snapshot.plan = try? readPlan(executable: executable)
+        return snapshot
+    }
+
+    /// ACP returns the tier with authentication, before any session or model turn.
+    private static func readPlan(executable: String) throws -> String? {
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = Paths.cliPATH(inherited: env["PATH"])
+        return try StdioRPC.run(
+            name: "agy acp", executable: executable, arguments: ["acp", "--disable-telemetry"],
+            environment: env, directory: FileManager.default.temporaryDirectory, timeout: 5
+        ) { rpc in
+            try rpc.send(["jsonrpc": "2.0", "id": 1, "method": "initialize",
+                          "params": ["protocolVersion": 1, "clientCapabilities": [String: Any]()]])
+            _ = try rpc.response(id: 1)
+            try rpc.send(["jsonrpc": "2.0", "id": 2, "method": "authenticate",
+                          "params": ["methodId": "oauth-personal"]])
+            guard let result = try rpc.response(id: 2)["result"] as? [String: Any],
+                  let meta = result["_meta"] as? [String: Any],
+                  let agy = meta["antigravity"] as? [String: Any],
+                  let tier = agy["tier"] as? [String: Any] else { return nil }
+            return planName(id: tier["id"] as? String, name: tier["name"] as? String)
+        }
+    }
+
+    static func planName(id: String?, name: String?) -> String? {
+        // Both Ultra subscriptions have the same display name.
+        switch id {
+        case "g1-ultra-tier": "Google AI Ultra 20x"
+        case "g1-ultra-lite-tier": "Google AI Ultra 5x"
+        case "g1-pro-tier": "Google AI Pro"
+        case "g1-plus-tier": "Google AI Plus"
+        case "free-tier": "Free"
+        default: name
+        }
     }
 
     // MARK: Report

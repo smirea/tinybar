@@ -95,7 +95,7 @@ enum ClaudeCLIUsage {
             catch { throw ProviderError.unexpected("claude closed its input") }
         }
 
-        var reader = LineReader(handle: stdout.fileHandleForReading)
+        var reader = LineReader(handle: stdout.fileHandleForReading, name: "claude")
         func response(_ id: String) throws -> [String: Any] {
             while let line = try reader.next() {
                 guard let obj = try? JSONSerialization.jsonObject(with: line) as? [String: Any],

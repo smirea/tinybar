@@ -55,6 +55,10 @@ public enum PlanPrice {
         case (.codex, "plus"): 20
         case (.codex, "prolite"): 100
         case (.codex, "pro"): 200
+        case (.gemini, "google ai plus"): 4.99
+        case (.gemini, "google ai pro"): 19.99
+        case (.gemini, "google ai ultra 5x"): 99.99
+        case (.gemini, "google ai ultra 20x"): 199.99
         case (.cursor, "pro"): 20
         case (.cursor, "pro+"): 60
         case (.cursor, "ultra"): 200
