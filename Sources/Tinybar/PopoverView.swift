@@ -738,6 +738,8 @@ private struct Hero: View {
                 if let plan = snapshot?.plan {
                     Text(PlanPrice.label(provider: id, plan: plan))
                         .font(.system(size: 13, weight: .medium))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
                         .foregroundStyle(.secondary)
                 }
                 Button { NSWorkspace.shared.open(snapshot?.workspaceBillingURL ?? id.billingURL) } label: {

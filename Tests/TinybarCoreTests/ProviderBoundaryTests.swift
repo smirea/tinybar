@@ -185,6 +185,28 @@ private func readLimits(_ executable: String, timeout: TimeInterval) throws -> D
 
 @Suite(.serialized)
 struct ProviderProcessTests {
+    @Test func antigravityReadsMembershipWithoutStartingASessionAndKeepsLimitsOnFailure() async throws {
+        for available in [true, false] {
+            try await withCLI("""
+            if [ "$1" = usage ]; then
+              echo '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.25}]}]}}}'
+              exit 0
+            fi
+            [ "$1" = acp ] || exit 1
+            read initialize
+            case "$initialize" in *initialize*) echo '{"id":1,"result":{}}' ;; *) exit 1 ;; esac
+            read auth
+            case "$auth" in *authenticate*) ;; *) exit 1 ;; esac
+            \(available ? "true" : "exit 1")
+            echo '{"id":2,"result":{"_meta":{"antigravity":{"tier":{"id":"g1-ultra-tier","name":"Google AI Ultra"}}}}}'
+            """) { executable, _ in
+                let snapshot = try AntigravityCLI.readSnapshot(executable: executable)
+                #expect(snapshot.plan == (available ? "Google AI Ultra 20x" : nil))
+                #expect(snapshot.windows.first?.remainingPercent == 25)
+            }
+        }
+    }
+
     @Test func providerProcessesCannotIgnoreTheirDeadline() async throws {
         // A finite sleep bounds the test itself even if the production watchdog regresses.
         for codex in [true, false] {
