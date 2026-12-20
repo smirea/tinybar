@@ -17,7 +17,7 @@ enum UsageCommand {
     /// stderr can't block stdout), and kills the whole process group if it hangs. Throws `Failure`
     /// when it exits non-zero or prints nothing.
     static func run(
-        _ executable: String, _ arguments: [String], name: String, environment: [String: String] = [:],
+        _ executable: String, _ arguments: [String], name: String, environment: [String: String],
         timeout: TimeInterval = 45) throws -> Data
     {
         let workDir = FileManager.default.temporaryDirectory
@@ -29,7 +29,7 @@ enum UsageCommand {
         process.executableURL = URL(fileURLWithPath: executable)
         process.arguments = arguments
         process.currentDirectoryURL = workDir
-        var env = ProcessInfo.processInfo.environment.merging(environment) { $1 }
+        var env = environment
         env["PATH"] = Paths.cliPATH(inherited: env["PATH"])
         process.environment = env
         let stdout = Pipe()

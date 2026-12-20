@@ -30,7 +30,9 @@ public struct GrokProvider: UsageProvider {
         let home = logins.home.path
         let output = try await Task.detached(priority: .utility) {
             do {
-                return try UsageCommand.run(grok, ["usage", "--json"], name: "grok", environment: ["GROK_HOME": home])
+                var env = ProcessInfo.processInfo.environment
+                env["GROK_HOME"] = home
+                return try UsageCommand.run(grok, ["usage", "--json"], name: "grok", environment: env)
             } catch let failure as UsageCommand.Failure {
                 throw GrokUsage.failure(failure)
             }

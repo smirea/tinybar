@@ -185,13 +185,17 @@ private func readLimits(_ executable: String, timeout: TimeInterval) throws -> D
 
 @Suite(.serialized)
 struct ProviderProcessTests {
+    private let agentEnvironment = [
+        "AGY_CLI_FORCE_FILE_TOKEN_STORAGE": "1", "AGY_ACP_FORCE_FILE_STORAGE": "1",
+        "SSH_CONNECTION": "127.0.0.1 0 127.0.0.1 0",
+    ]
+
     @Test func antigravityRunsUsageSubcommandAndMapsStderrFailures() async throws {
         try await withCLI("""
         [ "$*" = "--log-file /dev/null usage --json" ] || exit 1
         echo '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"5h","remaining_fraction":0.75}]}]}}}'
         """) { executable, _ in
-            let output = try AntigravityCLI.runUsage(executable: executable, timeout: 5)
-            let snapshot = try AntigravityCLI.snapshot(fromUsageReport: output)
+            let snapshot = try AntigravityCLI.runUsage(executable: executable, timeout: 5)
             #expect(snapshot.windows.first?.remainingPercent == 75)
         }
         try await withCLI("""
@@ -212,9 +216,56 @@ struct ProviderProcessTests {
         }
     }
 
+    @Test func antigravityRetriesTheNormalLoginAndReadsItsTier() async throws {
+        try await withCLI("""
+        if [ -n "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE$AGY_ACP_FORCE_FILE_STORAGE$SSH_CONNECTION" ]; then
+          echo 'Error: Please sign in to view account usage.' >&2
+          exit 1
+        fi
+        if [ "$*" = "--log-file /dev/null usage --json" ]; then
+          echo '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"5h","remaining_fraction":0.75}]}]}}}'
+          exit 0
+        fi
+        [ "$1" = acp ] || exit 1
+        read initialize
+        echo '{"id":1,"result":{}}'
+        read auth
+        echo '{"id":2,"result":{"_meta":{"antigravity":{"tier":{"id":"g1-pro-tier"}}}}}'
+        """) { executable, _ in
+            let snapshot = try AntigravityCLI.readSnapshot(executable: executable, environment: agentEnvironment)
+            #expect(snapshot.plan == "Google AI Pro")
+            #expect(snapshot.windows.first?.remainingPercent == 75)
+        }
+    }
+
+    @Test func antigravityOnlyRetriesForcedStorageLoginFailuresOnce() async throws {
+        try await withCLI("""
+        echo "$*:$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" >> "$0.calls"
+        echo '{"status":"ERROR","response":"Please sign in"}'
+        """) { executable, _ in
+            #expect(throws: ProviderError.loginExpired) {
+                try AntigravityCLI.readSnapshot(executable: executable, environment: agentEnvironment)
+            }
+            let calls = try String(contentsOfFile: executable + ".calls", encoding: .utf8)
+            #expect(calls == "--log-file /dev/null usage --json:1\n--log-file /dev/null usage --json:\n")
+        }
+        try await withCLI("""
+        echo "$*" >> "$0.calls"
+        echo 'Offline' >&2
+        exit 1
+        """) { executable, _ in
+            #expect(throws: ProviderError.unexpected("agy usage: Offline")) {
+                try AntigravityCLI.readSnapshot(executable: executable, environment: agentEnvironment)
+            }
+            let calls = try String(contentsOfFile: executable + ".calls", encoding: .utf8)
+            #expect(calls == "--log-file /dev/null usage --json\n")
+        }
+    }
+
     @Test func antigravityReadsMembershipWithoutStartingASessionAndKeepsLimitsOnFailure() async throws {
         for available in [true, false] {
             try await withCLI("""
+            [ "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" = 1 ] || exit 1
             if [ "$*" = "--log-file /dev/null usage --json" ]; then
               echo '{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.25}]}]}}}'
               exit 0
@@ -227,7 +278,7 @@ struct ProviderProcessTests {
             \(available ? "true" : "exit 1")
             echo '{"id":2,"result":{"_meta":{"antigravity":{"tier":{"id":"g1-ultra-tier","name":"Google AI Ultra"}}}}}'
             """) { executable, _ in
-                let snapshot = try AntigravityCLI.readSnapshot(executable: executable)
+                let snapshot = try AntigravityCLI.readSnapshot(executable: executable, environment: agentEnvironment)
                 #expect(snapshot.plan == (available ? "Google AI Ultra 20x" : nil))
                 #expect(snapshot.windows.first?.remainingPercent == 25)
             }

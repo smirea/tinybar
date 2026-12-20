@@ -64,7 +64,9 @@ Displayed: 5h window, weekly window, model-specific windows if present, credits,
 Google stopped serving Gemini CLI OAuth to individual, AI Pro and Ultra accounts in June 2026; those quotas now live in Antigravity.
 1. **Antigravity CLI**: a short-lived `agy usage --json`, run in an empty temporary directory with logging off. It is the quota probe Antigravity added in 1.5.22: no model turn, no tokens. `agy` uses and refreshes its own login; Tinybar never reads Google tokens. When signed out it prints "Please sign in" on stderr and exits, which shows as an expired login; an older `agy` rejects the subcommand and asks to be updated.
 
-After a successful usage read, `agy acp` answers `initialize` and `authenticate` without starting a session. The tier ID distinguishes Google AI Ultra 5x from 20x. If the CLI can't supply a tier, the limits still show. **Open billing page** goes directly to [Manage membership](https://one.google.com/manage-membership).
+If Tinybar inherited file-only login settings from an agent and `agy` reports a sign-in failure, Tinybar retries once with the CLI's normal credential storage before showing the alert. This lets `agy` renew a Keychain login silently.
+
+After a successful usage read, `agy acp` uses the same environment to answer `initialize` and `authenticate` without starting a session. The tier ID distinguishes Google AI Ultra 5x from 20x. If the CLI can't supply a tier, the limits still show. **Open billing page** goes directly to [Manage membership](https://one.google.com/manage-membership).
 
 Displayed: the "Gemini Models" 5h and weekly windows, plus Antigravity's "Claude and GPT models" 5h and weekly windows as model-specific windows. A bucket nobody has used yet reports a 1970 reset time; its window hasn't started, so it has no reset and no pace.
 Enabled automatically when `agy` and `~/.gemini/antigravity-cli` exist. Token history from the CLI's conversation databases (§9, ADR 0017), priced from models.dev's `google` models.

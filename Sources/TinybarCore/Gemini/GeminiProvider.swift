@@ -32,16 +32,31 @@ enum AntigravityCLI {
         Paths.locateCLI("agy")
     }
 
-    static func readSnapshot(executable: String) throws -> ProviderSnapshot {
-        var snapshot = try snapshot(fromUsageReport: runUsage(executable: executable))
+    static func readSnapshot(
+        executable: String, environment: [String: String] = ProcessInfo.processInfo.environment
+    ) throws -> ProviderSnapshot {
+        var env = environment
+        let fileOnly = env["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"] != nil || env["AGY_ACP_FORCE_FILE_STORAGE"] != nil
+        var snapshot: ProviderSnapshot
+        do {
+            snapshot = try runUsage(executable: executable, environment: env)
+        } catch ProviderError.loginExpired where fileOnly {
+            // Launching from an Antigravity agent can force file storage even when the CLI's
+            // renewable login is in Keychain. Let agy try its normal store before asking for sign-in.
+            env["AGY_CLI_FORCE_FILE_TOKEN_STORAGE"] = nil
+            env["AGY_ACP_FORCE_FILE_STORAGE"] = nil
+            // T3 Code also sets this sentinel to force file storage on older CLIs.
+            if env["SSH_CONNECTION"] == "127.0.0.1 0 127.0.0.1 0" { env["SSH_CONNECTION"] = nil }
+            snapshot = try runUsage(executable: executable, environment: env)
+        }
         // Only ask ACP after usage confirms a login. Older CLIs can report limits without a tier.
-        snapshot.plan = try? readPlan(executable: executable)
+        snapshot.plan = try? readPlan(executable: executable, environment: env)
         return snapshot
     }
 
     /// ACP returns the tier with authentication, before any session or model turn.
-    private static func readPlan(executable: String) throws -> String? {
-        var env = ProcessInfo.processInfo.environment
+    private static func readPlan(executable: String, environment: [String: String]) throws -> String? {
+        var env = environment
         env["PATH"] = Paths.cliPATH(inherited: env["PATH"])
         return try StdioRPC.run(
             name: "agy acp", executable: executable, arguments: ["acp", "--disable-telemetry"],
@@ -172,12 +187,15 @@ enum AntigravityCLI {
         return .unexpected(line.isEmpty ? "agy exited without a usage report" : "agy usage: \(line.prefix(200))")
     }
 
-    static func runUsage(executable: String, timeout: TimeInterval = 45) throws -> Data {
+    static func runUsage(
+        executable: String, environment: [String: String] = ProcessInfo.processInfo.environment, timeout: TimeInterval = 45
+    ) throws -> ProviderSnapshot {
         do {
             // The log flag is a global one, so it has to come before the subcommand; agy otherwise
             // writes a per-run log file on every poll.
-            return try UsageCommand.run(
-                executable, ["--log-file", "/dev/null", "usage", "--json"], name: "agy", timeout: timeout)
+            let data = try UsageCommand.run(
+                executable, ["--log-file", "/dev/null", "usage", "--json"], name: "agy", environment: environment, timeout: timeout)
+            return try snapshot(fromUsageReport: data)
         } catch let failure as UsageCommand.Failure {
             throw Self.failure(stderr: failure.stderr)
         }
