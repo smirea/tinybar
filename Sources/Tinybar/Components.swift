@@ -185,6 +185,35 @@ struct RemainingBar: View {
     }
 }
 
+struct ResetOnHover: ViewModifier {
+    let window: LimitWindow
+    @State private var hovering = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        content
+            .contentShape(Rectangle().inset(by: -3))
+            .onHover { hovering = $0 }
+            .overlay(alignment: .trailing) {
+                if hovering, let reset = window.resetsAt {
+                    TimelineView(.everyMinute) { _ in
+                        let time = Format.countdown(to: reset)
+                        Text(window.poolRefill == nil ? "Resets in \(time)" : "Next reset in \(time)")
+                            .font(.system(size: 11, weight: .semibold).monospacedDigit())
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .foregroundStyle(colorScheme == .dark ? .black : .white)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1)
+                            .background(colorScheme == .dark ? Color.white : Color.black, in: RoundedRectangle(cornerRadius: 4))
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .allowsHitTesting(false)
+                }
+            }
+    }
+}
+
 enum ResetText {
     /// "Resets in 4h 7m" for the compact overview.
     static func short(_ window: LimitWindow, now: Date = Date()) -> String {

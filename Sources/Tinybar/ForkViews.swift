@@ -152,6 +152,7 @@ private struct BarsWindowRow: View {
             PaceBar(
                 fraction: window.remainingPercent / 100, provider: provider,
                 evenPace: asOf.flatMap { window.elapsedShare(asOf: $0) }.map { 1 - $0 })
+                .modifier(ResetOnHover(window: window))
             if showsPercent {
                 Text("\(Int(shownPercent(left: window.remainingPercent, used: showsUsed).rounded()))%")
                     .font(.system(size: 11, weight: .semibold))

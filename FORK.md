@@ -32,7 +32,8 @@ to auto-discover T3 Code's Antigravity profiles and other local Antigravity fold
 ([fork ADR 4](docs/adr/fork-4-antigravity-token-history.md)).
 Fork ADRs are numbered `fork-N` so upstream's numbering never collides with them.
 The overview defaults to Bars: a row per Limit Window with its pace notch, share left and signed Reserve as time
-(`ForkViews.swift`). Settings → Overview switches back to the upstream rings.
+(`ForkViews.swift`). Hover over a bar on the overview or a provider page to see how long until its next
+reset, when known. Settings → Overview switches back to the upstream rings.
 
 `Scripts/install.sh` builds, signs with the local Apple Development identity and replaces `/Applications/Tinybar.app`.
 `fork-sync` (in `~/code/scripts`) rebases `main` onto `upstream/main` every day at noon, pushes, and reinstalls.

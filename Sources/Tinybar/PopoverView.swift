@@ -912,9 +912,12 @@ private struct WindowRow: View {
                 RemainingBar(
                     fraction: window.remainingPercent / 100, provider: provider,
                     evenPace: forecastAsOf.flatMap { window.evenPacePercent(asOf: $0) }.map { 1 - $0 / 100 })
+                    .modifier(ResetOnHover(window: window))
                 if let resetsAt = window.resetsAt {
                     HStack {
-                        Text(ResetText.long(resetsAt)).foregroundStyle(.secondary)
+                        TimelineView(.everyMinute) { _ in
+                            Text(ResetText.long(resetsAt)).foregroundStyle(.secondary)
+                        }
                         Spacer(minLength: 8)
                         if let runOut {
                             if window.runsOutBeforeReset(runOut) {
