@@ -281,11 +281,17 @@ extension PriceTable {
     func makerPrice(_ model: String) -> ModelPrice? {
         let normalized = ModelName.normalize(model)
         let base = normalized.replacingOccurrences(
-            of: #"(?:-(?:low|medium|high|xhigh|thinking|tiered|trial))+$"#,
+            of: #"(?:-(?:minimal|low|medium|high|xhigh|thinking|tiered|trial))+$"#,
             with: "", options: .regularExpression)
         let maker: ProviderID = base.hasPrefix("claude-") ? .claude : base.hasPrefix("gpt-") ? .codex : .gemini
         guard let table = prices[maker] else { return nil }
-        for candidate in [normalized, base, base + "-preview"] {
+        var candidates = [normalized, base, base + "-preview"]
+        // Antigravity logs `gemini-4-helium` even though Google / models.dev dropped the `4-` prefix (`gemini-helium`).
+        if maker == .gemini, base.hasPrefix("gemini-4-") {
+            let unversioned = "gemini-" + base.dropFirst("gemini-4-".count)
+            candidates += [unversioned, unversioned + "-preview"]
+        }
+        for candidate in candidates {
             if let p = table[candidate] { return p }
         }
         return nil

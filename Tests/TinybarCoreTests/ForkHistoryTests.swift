@@ -9,7 +9,8 @@ import Testing
        "gemini-3.1-pro-preview":{"cost":{"input":2,"output":12}},
        "gemini-4-neon":{"cost":{"input":3,"output":15}},
        "gemini-4-hydrogen":{"cost":{"input":1.5,"output":7.5}},
-       "gemini-4-argon":{"cost":{"input":4,"output":20}}
+       "gemini-4-argon":{"cost":{"input":4,"output":20}},
+       "gemini-helium":{"cost":{"input":1.5,"output":7.5}}
      }}}
     """#
     let table = try PriceTable.parse(Data(json.utf8), fetchedAt: nil)
@@ -18,6 +19,9 @@ import Testing
     #expect(table.price(provider: .gemini, model: "gemini-4-neon")?.output == 15)
     #expect(table.price(provider: .gemini, model: "gemini-4-hydrogen-tiered")?.output == 7.5)
     #expect(table.price(provider: .gemini, model: "gemini-4-argon-trial")?.output == 20)
+    #expect(table.price(provider: .gemini, model: "gemini-4-helium")?.output == 7.5)
+    #expect(table.price(provider: .gemini, model: "gemini-4-helium-minimal")?.output == 7.5)
+    #expect(table.price(provider: .gemini, model: "gemini-5-helium") == nil)
     #expect(table.price(provider: .gemini, model: "gemini-5-unknown") == nil)
 }
 
