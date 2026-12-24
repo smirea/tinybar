@@ -997,11 +997,19 @@ private struct Extras: View {
                     : credits.balance.map { $0.formatted(.number.precision(.significantDigits(1...6))) } ?? "—")
             }
             if let banked = snapshot.bankedResets?.filter(\.isAvailable), !banked.isEmpty {
-                let next = banked.compactMap(\.expiresAt).min()
-                line(
-                    "\(banked.count) banked reset\(banked.count == 1 ? "" : "s")",
-                    icon: "arrow.counterclockwise",
-                    value: next.map { "next expires in \(Format.countdown(to: $0))" } ?? "")
+                line("\(banked.count) banked reset\(banked.count == 1 ? "" : "s")", icon: "arrow.counterclockwise", value: "expires")
+                ForEach(banked.sorted { ($0.expiresAt ?? .distantFuture) < ($1.expiresAt ?? .distantFuture) }) { reset in
+                    HStack(alignment: .firstTextBaseline, spacing: 12) {
+                        Text(reset.title ?? "Limit reset").fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 0)
+                        Text(reset.expiresAt.map(Self.expiry) ?? "never").monospacedDigit().fixedSize()
+                    }
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .padding(.leading, 40)
+                    .padding(.trailing, 14)
+                    .padding(.bottom, 7)
+                }
                 if let useReset {
                     BankedResetControl(
                         provider: snapshot.provider,
@@ -1018,6 +1026,14 @@ private struct Extras: View {
         }
         .padding(.vertical, 4)
         if onPlatter { lines.platter(cornerRadius: 16) } else { lines }
+    }
+
+    /// A countdown in the last week, when the hour matters; a date before that.
+    private static func expiry(_ date: Date) -> String {
+        let now = Date()
+        if date.timeIntervalSince(now) < 7 * 86400 { return "in \(Format.countdown(to: date))" }
+        let sameYear = Calendar.current.isDate(date, equalTo: now, toGranularity: .year)
+        return date.formatted(sameYear ? .dateTime.month().day() : .dateTime.month().day().year())
     }
 
     private func line(_ title: String, icon: String, value: String) -> some View {

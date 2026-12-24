@@ -176,7 +176,7 @@ view, so switching never resizes anything. Only the page in view is built, and t
      it comes before the Reset, else its Reserve as time ("2d 9h to spare") or "On pace", with the
      Reserve in % in the tooltip. A notch cut out of the bar marks where an even pace would be.
      Click to pin; the pinned one is marked.
-   - Extras: credits, Banked Resets, extra usage or on-demand spend.
+   - Extras: credits, each Banked Reset with its name and expiry (soonest first), extra usage or on-demand spend.
    - With several Accounts: the rings and % show the Pool, with "3 accounts" for the plan. In place
      of the Limit Windows, a list with a compact row per Account (small rings, name, plan, "in use" on
      the Active Account, its 5-hour and weekly % left, or "Login expired"). The Active Account starts
