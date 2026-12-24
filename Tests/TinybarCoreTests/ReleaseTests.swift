@@ -121,6 +121,22 @@ private func codexLines(context: Int, output: Int) -> String {
     #expect(token(#"{"mcpOAuth": {}}"#) == nil)
 }
 
+@Test func claudeResetsOutliveAFailedRequestUntilTheyExpire() async throws {
+    let json = Data(#"""
+    {"cedar_ember": {"eligible": true, "grants": [
+      {"resets_left": 1, "paused": false, "ends_at": "2026-12-25T07:59:00Z"}]}}
+    """#.utf8)
+    let grants = try JSONDecoder().decode(ClaudeUsageAPI.UsageResponse.self, from: json).resetGrants
+    let cache = ClaudeResetGrants()
+    let start = try #require(parseISODate("2026-12-25T00:00:00Z"))
+    #expect(await cache.available(for: "a", now: start) { grants }?.count == 1)
+    let later = start.addingTimeInterval(3600)
+    #expect(await cache.available(for: "a", now: later) { throw ProviderError.rateLimited(retryAfter: 0) }?.count == 1)
+    #expect(await cache.available(for: "b", now: later) { throw ProviderError.rateLimited(retryAfter: 0) } == nil)
+    let expired = start.addingTimeInterval(8 * 3600)
+    #expect(await cache.available(for: "a", now: expired) { throw ProviderError.rateLimited(retryAfter: 0) } == nil)
+}
+
 // MARK: Incidents
 
 @Test func statuspageCountsOnlyRelevantComponents() throws {

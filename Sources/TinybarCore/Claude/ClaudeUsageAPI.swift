@@ -40,11 +40,11 @@ enum ClaudeUsageAPI {
     }
 
     /// Claude's Banked Resets. Grant ids are redemption handles, so they are never decoded.
-    struct ResetGrants: Decodable {
+    struct ResetGrants: Decodable, Sendable {
         var eligible: Bool
         var grants: [CodexUsageAPI.Lossy<Grant>]
 
-        struct Grant: Decodable {
+        struct Grant: Decodable, Sendable {
             var label: String?
             var resetsLeft: Int
             var startsAt: String?
@@ -169,11 +169,11 @@ enum ClaudeUsageAPI {
         }
     }
 
-    /// Only the Banked Resets, for a login whose limits come from the CLI. Nil when there are none.
-    static func fetchBankedResets(accessToken: String, session: URLSession, now: Date = Date()) async throws -> [BankedReset]? {
+    /// Only the Banked Resets, for a login whose limits come from the CLI.
+    static func fetchResetGrants(accessToken: String, session: URLSession) async throws -> ResetGrants? {
         let data = try await HTTP.send(
             usageRequest(resetGrantsURL(usageURL), accessToken: accessToken), session: session, providerName: "Claude")
-        return snapshot(from: try JSONDecoder().decode(UsageResponse.self, from: data), plan: nil, now: now).bankedResets
+        return try JSONDecoder().decode(UsageResponse.self, from: data).resetGrants
     }
 
     private static let usageURL = baseURL.appendingPathComponent("api/oauth/usage")

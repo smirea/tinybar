@@ -293,3 +293,5 @@ func parseUTCTimestamp(_ raw: String) -> Date? {
     let days = era * 146_097 + doe - 719_468
     return Date(timeIntervalSince1970: Double(days * 86400 + h * 3600 + mi * 60 + s) + fraction)
 }
+
+extension CodexUsageAPI.Lossy: Sendable where T: Sendable {}

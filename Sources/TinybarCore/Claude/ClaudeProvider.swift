@@ -24,9 +24,44 @@ public struct ClaudeProvider: UsageProvider {
         // the token is fresh; without one, or on any failure, the limits show as they are.
         if snapshot.bankedResets == nil {
             let folder = folder
-            let token = await Task.detached(priority: .utility) { ClaudeCredentials.accessToken(folder: folder) }.value
-            if let token { snapshot.bankedResets = try? await ClaudeUsageAPI.fetchBankedResets(accessToken: token, session: .tinybar) }
+            let who = identity()
+            let login = [folder?.path, who?.email, who?.organization].map { $0 ?? "" }.joined(separator: "\n")
+            snapshot.bankedResets = await ClaudeResetGrants.shared.available(for: login) {
+                let token = await Task.detached(priority: .utility) { ClaudeCredentials.accessToken(folder: folder) }.value
+                guard let token else { throw ProviderError.loginExpired }
+                return try await ClaudeUsageAPI.fetchResetGrants(accessToken: token, session: .tinybar)
+            }
         }
         return snapshot
+    }
+}
+
+/// Each login's last known reset grants. The usage endpoint is tightly rate limited and the CLI's own
+/// limits come from it too, so the grants, which rarely change, are asked for far less than every poll.
+actor ClaudeResetGrants {
+    static let shared = ClaudeResetGrants()
+    static let interval: TimeInterval = 30 * 60
+    static let retryInterval: TimeInterval = 10 * 60
+
+    private var known: [String: ClaudeUsageAPI.ResetGrants] = [:]
+    private let backoff = HTTP.Backoff()
+
+    /// The resets usable at `now`, or nil without any. A failed request keeps the last answer.
+    func available(
+        for login: String, now: Date = Date(),
+        fetch: @Sendable () async throws -> ClaudeUsageAPI.ResetGrants?) async -> [BankedReset]?
+    {
+        if await backoff.permitsRequest(at: now, for: login) {
+            // Set before asking, so checks that overlap ask once.
+            await backoff.deferRequests(until: now.addingTimeInterval(Self.retryInterval), for: login)
+            do {
+                known[login] = try await fetch()
+                await backoff.deferRequests(until: now.addingTimeInterval(Self.interval), for: login)
+            } catch ProviderError.rateLimited(let retryAfter?) {
+                await backoff.deferRequests(until: now.addingTimeInterval(retryAfter), for: login)
+            } catch {}
+        }
+        let resets = known[login]?.available(at: now) ?? []
+        return resets.isEmpty ? nil : resets
     }
 }
