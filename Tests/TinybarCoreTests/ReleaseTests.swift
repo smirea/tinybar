@@ -112,6 +112,15 @@ private func codexLines(context: Int, output: Int) -> String {
     #expect(banked?.first?.id == "claude-0")
 }
 
+@Test func claudeTokenForResetsIsSkippedOnceExpired() {
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
+    func token(_ json: String) -> String? { ClaudeCredentials.accessToken(from: Data(json.utf8), now: now) }
+    #expect(token(#"{"claudeAiOauth": {"accessToken": "t", "expiresAt": 1800000001000}}"#) == "t")
+    #expect(token(#"{"claudeAiOauth": {"accessToken": "t", "expiresAt": 1799999999000}}"#) == nil)
+    // A file can hold only MCP logins.
+    #expect(token(#"{"mcpOAuth": {}}"#) == nil)
+}
+
 // MARK: Incidents
 
 @Test func statuspageCountsOnlyRelevantComponents() throws {

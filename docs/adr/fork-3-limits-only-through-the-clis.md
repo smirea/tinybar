@@ -10,6 +10,12 @@ T3 Code shows the same limits without ever going Stale, because it never reads a
 
 Tinybar now does exactly that, and nothing else, for both: no Keychain or `auth.json` token read, no direct call to `api.anthropic.com` or `chatgpt.com`, and no browser-cookie fallback. The stored logins are still looked at, without their tokens, to tell whether a Provider has one and whose it is. Each check starts one short-lived process per login, about 0.3 s for `claude` with settings files, hooks, MCP servers, the IDE connection and session saving turned off.
 
+## Exception: Claude's Banked Resets
+
+`get_usage` always answers `cedar_ember: null`, and no other CLI command reports the resets a login holds without a terminal screen to scrape. So after each CLI read, Tinybar reads Claude Code's access token and makes one GET to `/api/oauth/usage?cedar_ember=1`, only for the resets. The limits never depend on it: with no token, an expired one or a failed request, the card just has no Banked Resets line, so no login goes Stale over it.
+
+The user allowed this on 2026-12-24 only if it stays under the hood, with no permission request or popup. macOS asks when a program outside an item's access list reads it, or when the Keychain is locked. Claude Code writes its item with `/usr/bin/security`, which puts that tool on the list, so Tinybar reads through it, and first checks the lock state and the access list, which never asks. If either would lead to a dialog it skips the read. (Recorded by claude-code/claude-opus-5-6, medium.)
+
 ## Considered options
 
 - **Reading the token directly and the CLI only once it expired**: one process fewer per check for most of the day, but two ways to read the same limits, and the browser fallback beside them. Removed for one path that also renews the login.
@@ -20,7 +26,7 @@ Tinybar now does exactly that, and nothing else, for both: no Keychain or `auth.
 
 - Polling renews Claude and Codex logins, as it already did for Grok (fork ADR 2) and claude-swap (ADR 0010). Tinybar still never sends a refresh token or writes a credential itself.
 - A login the CLI can't renew (revoked, signed out, CLI missing) still goes Stale with the same hint.
-- Claude's plan is the name Claude Code reports ("Ultra"), not one derived from the stored rate-limit tier. Claude's Banked Resets show only when `get_usage` carries them; T3 Code reads those with the token, which this ADR rules out.
+- Claude's plan is the name Claude Code reports ("Ultra"), not one derived from the stored rate-limit tier. Claude's Banked Resets are the exception below.
 - `get_usage` is marked experimental in the Agent SDK. If it changes shape, the Claude card shows an error until Tinybar follows.
 - Removing the upstream files for the direct and browser paths makes the daily rebase onto upstream conflict when upstream edits them.
 - CLIProxyAPI accounts (upstream's ADR 0016) aren't CLI logins, so there is no CLI to ask. They keep upstream's direct reads with the token CLIProxyAPI stores (`ClaudeUsageAPI`, `CodexUsageAPI`), which stay for them alone.

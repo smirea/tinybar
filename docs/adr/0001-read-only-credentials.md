@@ -12,5 +12,5 @@ Where a Provider exposes no readable token, Tinybar runs the client itself for a
 - Fork ADR 1 lets the user use a Codex Banked Reset through the Codex CLI. Tinybar itself still sends nothing that changes state.
 - If staleness becomes a real problem, revisit it with a new ADR rather than quietly adding refresh logic.
 - Fork ADR 5 reads Grok limits through `grok usage --json`, which renews the CLI's own login (it replaced fork ADR 2's `grok models`).
-- Fork ADR 3 reads Claude and Codex limits only through their CLIs, which renew their own logins; Tinybar no longer reads those tokens at all.
+- Fork ADR 3 reads Claude and Codex limits only through their CLIs, which renew their own logins; the one token still read is Claude Code's, for Banked Resets.
 - claude-swap, if the user turns it on, can renew its own Accounts' logins when Tinybar asks it for their limits. That and the Grok CLI, started once its six-hour login has expired (ADR 0018), are the cases where Tinybar's polling can lead to a refresh (ADR 0010).

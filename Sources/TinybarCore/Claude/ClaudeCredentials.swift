@@ -1,7 +1,8 @@
 import Foundation
+import Security
 
-/// Where Claude Code keeps its login, only to tell whether there is one and whose it is. The token
-/// itself is never read: limits come through the CLI (fork ADR 3).
+/// Where Claude Code keeps its login, to tell whether there is one and whose it is. Limits come
+/// through the CLI; the token is read only to ask for Banked Resets, which the CLI leaves out (fork ADR 3).
 public enum ClaudeCredentials {
     static let keychainService = "Claude Code-credentials"
 
@@ -66,5 +67,63 @@ public enum ClaudeCredentials {
             email: email,
             organization: account["organizationUuid"] as? String,
             organizationName: account["organizationName"] as? String)
+    }
+
+    // MARK: Token, for Banked Resets only
+
+    /// The access token of an unexpired login, or nil. Never shows a Keychain dialog: an item that
+    /// could is skipped.
+    static func accessToken(folder: URL?, now: Date = Date()) -> String? {
+        for file in credentialFiles(folder: folder) {
+            if let data = try? Data(contentsOf: file), let token = accessToken(from: data, now: now) { return token }
+        }
+        for (service, _) in keychainItems(folder: folder) where readsSilently(service: service) {
+            if let json = ChildProcess.output(of: securityTool, ["find-generic-password", "-s", service, "-w"], timeout: 5),
+               let token = accessToken(from: Data(json.utf8), now: now) { return token }
+        }
+        return nil
+    }
+
+    static func accessToken(from data: Data, now: Date) -> String? {
+        guard let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let oauth = json["claudeAiOauth"] as? [String: Any],
+              let token = oauth["accessToken"] as? String, HTTP.isHeaderSafe(token)
+        else { return nil }
+        if let expires = (oauth["expiresAt"] as? NSNumber)?.doubleValue, expires / 1000 <= now.timeIntervalSince1970 { return nil }
+        return token
+    }
+
+    private static let securityTool = "/usr/bin/security"
+
+    /// Whether `security` can read the item without macOS asking: the Keychain is unlocked and the
+    /// item's access list lets that tool decrypt it, as it does for items Claude Code writes with it.
+    /// Reads only the item's metadata, which never asks. The SecKeychain calls are deprecated, but
+    /// nothing newer reads an access list.
+    private static func readsSilently(service: String) -> Bool {
+        var found: CFTypeRef?
+        let query: [CFString: Any] = [kSecClass: kSecClassGenericPassword, kSecAttrService: service, kSecReturnRef: true]
+        guard SecItemCopyMatching(query as CFDictionary, &found) == errSecSuccess, let found,
+              CFGetTypeID(found) == SecKeychainItemGetTypeID() else { return false }
+        let item = found as! SecKeychainItem
+        var keychain: SecKeychain?
+        var status = SecKeychainStatus()
+        var access: SecAccess?
+        guard SecKeychainItemCopyKeychain(item, &keychain) == errSecSuccess,
+              SecKeychainGetStatus(keychain, &status) == errSecSuccess, status & kSecUnlockStateStatus != 0,
+              SecKeychainItemCopyAccess(item, &access) == errSecSuccess, let access,
+              let lists = SecAccessCopyMatchingACLList(access, kSecACLAuthorizationDecrypt) as? [SecACL]
+        else { return false }
+        return lists.contains { list in
+            var apps: CFArray?
+            var description: CFString?
+            var prompt = SecKeychainPromptSelector()
+            guard SecACLCopyContents(list, &apps, &description, &prompt) == errSecSuccess,
+                  !prompt.contains(.requirePassphase) else { return false }
+            return (apps as? [SecTrustedApplication] ?? []).contains { app in
+                var path: CFData?
+                guard SecTrustedApplicationCopyData(app, &path) == errSecSuccess, let path else { return false }
+                return String(decoding: path as Data, as: UTF8.self).trimmingCharacters(in: .controlCharacters) == securityTool
+            }
+        }
     }
 }

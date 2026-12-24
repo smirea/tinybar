@@ -24,7 +24,8 @@ Grok limits come from Grok Build 2.0's `grok usage --json`, and its token histor
 ([fork ADR 5](docs/adr/fork-5-grok-build-2.md)). That replaced upstream's billing read with the x.ai token, which 2.0 no
 longer renews, and fork ADR 2's `grok models`.
 Claude and Codex limits come only through their CLIs, as T3 Code reads them: `claude` in SDK mode and `codex app-server`.
-The CLIs renew their own logins, so those cards don't go stale; the token reads and browser fallback are gone, and the
+The CLIs renew their own logins, so those cards don't go stale; the token reads and browser fallback are gone, except one
+silent read of Claude Code's token to ask for Claude's banked resets, which `get_usage` leaves out, and the
 HTTP reads stay only for CLIProxyAPI accounts ([fork ADR 3](docs/adr/fork-3-limits-only-through-the-clis.md)).
 Antigravity's conversation databases are read through upstream's `GeminiHistory` reader (ADR 0017), extended by the fork
 to auto-discover T3 Code's Antigravity profiles and other local Antigravity folders, copy changed databases from

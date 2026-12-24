@@ -159,14 +159,8 @@ enum ClaudeUsageAPI {
     // MARK: Requests
 
     static func fetchUsage(accessToken: String, session: URLSession) async throws -> UsageResponse {
-        let data = try await withResetGrants(baseURL.appendingPathComponent("api/oauth/usage")) { url, passing in
-            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
-            request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
-            request.setValue("application/json", forHTTPHeaderField: "Accept")
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.setValue(betaHeader, forHTTPHeaderField: "anthropic-beta")
-            request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
-            return try await HTTP.send(request, session: session, providerName: "Claude", passing: passing)
+        let data = try await withResetGrants(usageURL) { url, passing in
+            try await HTTP.send(usageRequest(url, accessToken: accessToken), session: session, providerName: "Claude", passing: passing)
         }
         do {
             return try JSONDecoder().decode(UsageResponse.self, from: data)
@@ -175,16 +169,39 @@ enum ClaudeUsageAPI {
         }
     }
 
+    /// Only the Banked Resets, for a login whose limits come from the CLI. Nil when there are none.
+    static func fetchBankedResets(accessToken: String, session: URLSession, now: Date = Date()) async throws -> [BankedReset]? {
+        let data = try await HTTP.send(
+            usageRequest(resetGrantsURL(usageURL), accessToken: accessToken), session: session, providerName: "Claude")
+        return snapshot(from: try JSONDecoder().decode(UsageResponse.self, from: data), plan: nil, now: now).bankedResets
+    }
+
+    private static let usageURL = baseURL.appendingPathComponent("api/oauth/usage")
+
+    private static func usageRequest(_ url: URL, accessToken: String) -> URLRequest {
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 20)
+        request.setValue("Bearer \(accessToken)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue(betaHeader, forHTTPHeaderField: "anthropic-beta")
+        request.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        return request
+    }
+
+    private static func resetGrantsURL(_ url: URL) -> URL {
+        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
+        components.queryItems = [URLQueryItem(name: "cedar_ember", value: "1")]
+        return components.url!
+    }
+
     /// Asks a usage endpoint to include Banked Resets (`cedar_ember=1`, as claude.ai does). An
     /// account the query isn't open to gets 400 or 403; then the plain request is sent once, so
     /// the limits still show. `send` throws `HTTP.Status` for the codes it's given.
     static func withResetGrants(
         _ url: URL, send: (URL, Set<Int>) async throws -> Data) async throws -> Data
     {
-        var components = URLComponents(url: url, resolvingAgainstBaseURL: false)!
-        components.queryItems = [URLQueryItem(name: "cedar_ember", value: "1")]
         do {
-            return try await send(components.url!, [400, 403])
+            return try await send(resetGrantsURL(url), [400, 403])
         } catch is HTTP.Status {
             return try await send(url, [])
         }
