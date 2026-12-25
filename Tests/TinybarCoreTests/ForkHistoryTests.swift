@@ -84,8 +84,9 @@ import Testing
     let rows = try await UsageStore(path: root.appendingPathComponent("db.sqlite")).daily(since: "0000", provider: .grok)
     let tokens = rows.reduce(TokenCounts()) { var t = $0; t += $1.tokens; return t }
     #expect(tokens.cacheRead == 7680 + 7168 + 29952, "input counts the cached part, which is read once")
-    let uncached: Int64 = (30056 - 7680) + (21249 - 7168) + (30140 - 29952)
-    #expect(tokens.input == uncached)
+    // One turn each: CI's older Swift gives up on type-checking the sum of the three differences.
+    let uncached: [Int64] = [30056 - 7680, 21249 - 7168, 30140 - 29952]
+    #expect(tokens.input == uncached.reduce(0, +))
     #expect(tokens.output == 31 + 26 + 45)
     #expect(rows.allSatisfy { $0.project == "repo" && $0.model == "grok-4.7" }, "the session's folder is its project")
 }
