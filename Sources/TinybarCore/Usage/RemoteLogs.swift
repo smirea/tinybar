@@ -41,15 +41,19 @@ enum RemoteLogs {
         split(path)?.host ?? RemoteHosts.thisMac
     }
 
+    /// `output` for a file listing. A host that doesn't answer is left alone for `retryAfter`.
+    private static func listing(_ host: String, _ command: String) -> String? {
+        let result = output(host, command)
+        if result == nil { downUntil.withLock { $0[host] = Date().addingTimeInterval(retryAfter) } }
+        return result
+    }
+
     /// Visits the `*.jsonl` files under a remote root like `UsageStore.walkJSONL`, skipping hidden folders.
     /// An unreachable host has no files.
     static func walk(_ root: String, _ visit: (String, UsageStore.FileStamp) throws -> Void) throws {
         guard let (host, dir) = split(root), isUp(host) else { return }
         let command = "find \(quote(dir)) -mindepth 1 -name '.*' -prune -o -type f -name '*.jsonl' -exec stat -f '%i %z %Fm %N' {} + 2>/dev/null; exit 0"
-        guard let output = output(host, command) else {
-            downUntil.withLock { $0[host] = Date().addingTimeInterval(retryAfter) }
-            return
-        }
+        guard let output = listing(host, command) else { return }
         for line in output.split(separator: "\n") {
             let fields = line.split(separator: " ", maxSplits: 3)
             guard fields.count == 4, let inode = Int64(fields[0]), let size = Int64(fields[1]), let seconds = Double(fields[2]) else { continue }
@@ -125,10 +129,7 @@ enum RemoteLogs {
     static func grokBuildUsageFiles(_ host: String) -> [RemoteFile]? {
         guard isUp(host) else { return nil }
         let command = "find .grok/agent-host/sessions -mindepth 2 -maxdepth 2 -type f -name usage.json -exec stat -f '%i %z %Fm %N' {} + 2>/dev/null; exit 0"
-        guard let output = output(host, command) else {
-            downUntil.withLock { $0[host] = Date().addingTimeInterval(retryAfter) }
-            return nil
-        }
+        guard let output = listing(host, command) else { return nil }
         return output.split(separator: "\n").compactMap { line in
             let fields = line.split(separator: " ", maxSplits: 3)
             guard fields.count == 4, let inode = Int64(fields[0]), let size = Int64(fields[1]), let seconds = Double(fields[2]) else { return nil }
@@ -162,10 +163,7 @@ enum RemoteLogs {
         find -H "$r/conversations" -mindepth 1 -name '.*' -prune -o -type f \\( -name '*.db' -o -name '*.db-wal' \\) -exec stat -f '%i %z %Fm %N' {} +; \
         done 2>/dev/null; exit 0
         """
-        guard let output = output(host, command) else {
-            downUntil.withLock { $0[host] = Date().addingTimeInterval(retryAfter) }
-            return nil
-        }
+        guard let output = listing(host, command) else { return nil }
         var databases: [String: UsageStore.FileStamp] = [:], wals: [String: UsageStore.FileStamp] = [:]
         var inodes = Set<Int64>()
         for line in output.split(separator: "\n") {
