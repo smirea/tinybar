@@ -27,7 +27,7 @@ public struct CodexProvider: UsageProvider {
     }
 
     /// Asks the Codex CLI to use one of this login's Banked Resets (fork ADR 1).
-    public func useBankedReset(attempt: UUID = UUID()) async throws -> BankedResetOutcome {
+    public func useBankedReset(attempt: UUID) async throws -> BankedResetOutcome {
         try await CodexAppServer.useBankedReset(home: home, attempt: attempt)
     }
 

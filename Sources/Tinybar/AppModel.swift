@@ -816,15 +816,29 @@ final class AppModel {
 
     // MARK: Banked Resets
 
-    /// Uses one of an Account's Banked Resets through its own Codex CLI login (fork ADR 1), then
-    /// reads the limits again. Nil where no CLI login of Tinybar's own holds that Account.
-    func bankedResetAction(for account: Account?) -> (() async throws -> BankedResetOutcome)? {
-        guard let account, let login = codexLogin(of: account) else { return nil }
-        return { [weak self] in
-            let outcome = try await login.useBankedReset()
+    /// Uses one of an Account's Banked Resets with its own CLI login (fork ADR 1), then reads the
+    /// limits again. Nil where no CLI login of Tinybar's own holds that Account.
+    func bankedResetAction(for account: Account?) -> UseBankedReset? {
+        guard let account else { return nil }
+        let codex = codexLogin(of: account), claude = claudeLogin(of: account)
+        guard codex != nil || claude != nil else { return nil }
+        return { [weak self] reset, attempt in
+            let outcome: BankedResetOutcome
+            if let codex {
+                outcome = try await codex.useBankedReset(attempt: attempt)
+            } else if let claude, let grant = reset?.grantID {
+                outcome = try await claude.useBankedReset(grantID: grant, attempt: attempt)
+            } else {
+                throw ProviderError.notConfigured
+            }
             await self?.refresh(force: true)
             return outcome
         }
+    }
+
+    private func claudeLogin(of account: Account) -> ClaudeProvider? {
+        if let main = defaultLogins[.claude], main.id == account.id { return sources[.claude] as? ClaudeProvider }
+        return folderAccounts.first { $0.key.provider == .claude && $0.value.id == account.id }?.key.source as? ClaudeProvider
     }
 
     private func codexLogin(of account: Account) -> CodexProvider? {

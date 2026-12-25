@@ -139,14 +139,20 @@ extension WindowKind {
     }
 }
 
-/// A saved reset (see CONTEXT.md: Banked Reset). Only Codex's can be used from Tinybar (fork ADR 1).
+/// A saved reset (see CONTEXT.md: Banked Reset).
 public struct BankedReset: Codable, Sendable, Hashable, Identifiable {
     public var id: String
     public var title: String?
     public var status: String
     public var expiresAt: Date?
+    /// Set when this very reset can be used now (Claude). Codex picks which one to use itself.
+    public var grantID: String?
+    /// Refills only the model-specific windows, such as Fable's.
+    public var isModelSpecific = false
 
-    public init(id: String, title: String?, status: String, expiresAt: Date?) {
+    public init(id: String, title: String?, status: String, expiresAt: Date?, grantID: String? = nil, isModelSpecific: Bool = false) {
+        self.grantID = grantID
+        self.isModelSpecific = isModelSpecific
         self.id = id
         self.title = title
         self.status = status
@@ -156,13 +162,15 @@ public struct BankedReset: Codable, Sendable, Hashable, Identifiable {
     public var isAvailable: Bool { status == "available" }
 }
 
-/// What happened when Tinybar asked Codex to use a Banked Reset.
+/// What happened when Tinybar asked to use a Banked Reset.
 public enum BankedResetOutcome: String, Decodable, Sendable {
     case reset
     /// No window was used enough to reset; no reset was spent.
     case nothingToReset
     case noCredit
     case alreadyRedeemed
+    /// Claude lets the next one be used only later; no reset was spent.
+    case coolingDown
 }
 
 public struct Credits: Codable, Sendable, Hashable {

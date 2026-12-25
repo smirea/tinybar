@@ -39,13 +39,17 @@ enum ClaudeUsageAPI {
         }
     }
 
-    /// Claude's Banked Resets. Grant ids are redemption handles, so they are never decoded.
+    /// Claude's Banked Resets. Grant ids are redemption handles, sent back only when the user uses one.
     struct ResetGrants: Decodable, Sendable {
         var eligible: Bool
         var grants: [CodexUsageAPI.Lossy<Grant>]
 
         struct Grant: Decodable, Sendable {
+            var id: String?
             var label: String?
+            /// The windows it refills, by their usage keys.
+            var clears: [String]?
+            var usableNow: Bool?
             var resetsLeft: Int
             var startsAt: String?
             var endsAt: String?
@@ -53,7 +57,8 @@ enum ClaudeUsageAPI {
             var paused: Bool
 
             enum CodingKeys: String, CodingKey {
-                case label
+                case id, label, clears
+                case usableNow = "usable_now"
                 case resetsLeft = "resets_left"
                 case startsAt = "starts_at"
                 case endsAt = "ends_at"
@@ -64,10 +69,21 @@ enum ClaudeUsageAPI {
                 let c = try decoder.container(keyedBy: CodingKeys.self)
                 // Display text only: a malformed label must not drop the reset.
                 label = try? c.decodeIfPresent(String.self, forKey: .label)
+                id = (try? c.decodeIfPresent(String.self, forKey: .id))
+                    .flatMap { $0.range(of: "^[a-z0-9_-]{1,40}$", options: .regularExpression) == nil ? nil : $0 }
+                clears = try? c.decodeIfPresent([String].self, forKey: .clears)
+                usableNow = try? c.decodeIfPresent(Bool.self, forKey: .usableNow)
                 resetsLeft = try c.decode(Int.self, forKey: .resetsLeft)
                 startsAt = try c.decodeIfPresent(String.self, forKey: .startsAt)
                 endsAt = try c.decodeIfPresent(String.self, forKey: .endsAt)
                 paused = try c.decode(Bool.self, forKey: .paused)
+            }
+        }
+
+        mutating func spend(_ grantID: String, all: Bool = false) {
+            for i in grants.indices where grants[i].value?.id == grantID {
+                let left = grants[i].value?.resetsLeft ?? 0
+                grants[i].value?.resetsLeft = all ? 0 : left - 1
             }
         }
 
@@ -83,8 +99,13 @@ enum ClaudeUsageAPI {
                 if let ends, ends <= now { continue }
                 // An implausible count is malformed rather than a reason to draw 10,000 rows.
                 guard grant.resetsLeft <= 50 - out.count else { return [] }
-                for _ in 0..<grant.resetsLeft {
-                    out.append(BankedReset(id: "claude-\(out.count)", title: grant.label, status: "available", expiresAt: ends))
+                let plain = grant.clears?.contains { $0 == "five_hour" || $0 == "seven_day" } ?? true
+                for n in 0..<grant.resetsLeft {
+                    out.append(BankedReset(
+                        // Stable while others are used, so a row keeps its state.
+                        id: grant.id.map { "\($0)#\(n)" } ?? "claude-\(out.count)",
+                        title: grant.label, status: "available", expiresAt: ends,
+                        grantID: grant.usableNow == true ? grant.id : nil, isModelSpecific: !plain))
                 }
             }
             return out
@@ -174,6 +195,32 @@ enum ClaudeUsageAPI {
         let data = try await HTTP.send(
             usageRequest(resetGrantsURL(usageURL), accessToken: accessToken), session: session, providerName: "Claude")
         return try JSONDecoder().decode(UsageResponse.self, from: data).resetGrants
+    }
+
+    private struct ClaimResponse: Decodable {
+        var result: String
+    }
+
+    /// Uses one Banked Reset, with the request Claude Code's `/limit-reset` sends. `attempt` lets a
+    /// retried request count once.
+    static func useBankedReset(
+        grantID: String, organization: String, attempt: UUID, accessToken: String, session: URLSession) async throws -> BankedResetOutcome
+    {
+        let url = baseURL.appendingPathComponent("api/organizations").appendingPathComponent(organization)
+            .appendingPathComponent("reset_rate_limits")
+        var request = usageRequest(url, accessToken: accessToken)
+        request.httpMethod = "POST"
+        request.httpBody = try JSONEncoder().encode(
+            ["program": "cedar_ember", "grant_id": grantID, "request_id": attempt.uuidString.lowercased()])
+        let data = try await HTTP.send(request, session: session, providerName: "Claude")
+        switch (try? JSONDecoder().decode(ClaimResponse.self, from: data))?.result {
+        case "reset": return .reset
+        case "not_limited": return .nothingToReset
+        case "already_used": return .alreadyRedeemed
+        case "ineligible": return .noCredit
+        case "cooldown": return .coolingDown
+        default: throw ProviderError.unexpected("Couldn't confirm the reset. Check your limits, then try again.")
+        }
     }
 
     private static let usageURL = baseURL.appendingPathComponent("api/oauth/usage")

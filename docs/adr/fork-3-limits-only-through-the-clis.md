@@ -12,7 +12,7 @@ Tinybar now does exactly that, and nothing else, for both: no Keychain or `auth.
 
 ## Exception: Claude's Banked Resets
 
-`get_usage` always answers `cedar_ember: null`, and no other CLI command reports the resets a login holds without a terminal screen to scrape. So after a CLI read, at most every 30 minutes, Tinybar reads Claude Code's access token and makes one GET to `/api/oauth/usage?cedar_ember=1`, only for the resets. The limits never depend on it: with no token, an expired one or a failed request, the card just keeps the resets it last knew of, so no login goes Stale over it.
+`get_usage` always answers `cedar_ember: null`, and no other CLI command reports the resets a login holds without a terminal screen to scrape. So after a CLI read, at most every 30 minutes, Tinybar reads Claude Code's access token and makes one GET to `/api/oauth/usage?cedar_ember=1`, only for the resets. (Using one is fork ADR 1.) The limits never depend on it: with no token, an expired one or a failed request, the card just keeps the resets it last knew of, so no login goes Stale over it.
 
 The user allowed this on 2026-12-24 only if it stays under the hood, with no permission request or popup. macOS asks when a program outside an item's access list reads it, or when the Keychain is locked. Claude Code writes its item with `/usr/bin/security`, which puts that tool on the list, so Tinybar reads through it, and first checks the lock state and the access list, which never asks. If either would lead to a dialog it skips the read. (Recorded by claude-code/claude-opus-5-6, medium.)
 

@@ -109,7 +109,7 @@ private func codexLines(context: Int, output: Int) -> String {
     let usage = try JSONDecoder().decode(ClaudeUsageAPI.UsageResponse.self, from: json)
     let banked = ClaudeUsageAPI.snapshot(from: usage, plan: nil, now: parseISODate("2026-11-11T12:00:00Z")!).bankedResets
     #expect(banked?.map(\.title) == ["One full limit reset (November 2026)"])
-    #expect(banked?.first?.id == "claude-0")
+    #expect(banked?.first?.grantID == "full-reset-2611")
 }
 
 @Test func claudeTokenForResetsIsSkippedOnceExpired() {
@@ -135,6 +135,64 @@ private func codexLines(context: Int, output: Int) -> String {
     #expect(await cache.available(for: "b", now: later) { throw ProviderError.rateLimited(retryAfter: 0) } == nil)
     let expired = start.addingTimeInterval(8 * 3600)
     #expect(await cache.available(for: "a", now: expired) { throw ProviderError.rateLimited(retryAfter: 0) } == nil)
+}
+
+private final class ClaimFixture: URLProtocol, @unchecked Sendable {
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    /// Answers `reset` only to the request Claude Code sends, else a result nobody knows.
+    override func startLoading() {
+        var body = Data()
+        if let stream = request.httpBodyStream {
+            stream.open()
+            var buffer = [UInt8](repeating: 0, count: 1024)
+            while case let n = stream.read(&buffer, maxLength: buffer.count), n > 0 { body.append(contentsOf: buffer[..<n]) }
+            stream.close()
+        }
+        let sent = try? JSONDecoder().decode([String: String].self, from: body)
+        let good = request.httpMethod == "POST"
+            && request.url?.absoluteString == "https://api.anthropic.com/api/organizations/org-1/reset_rate_limits"
+            && request.value(forHTTPHeaderField: "Authorization") == "Bearer t"
+            && sent == ["program": "cedar_ember", "grant_id": "fable", "request_id": "00000000-0000-0000-0000-00000000000a"]
+        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!,
+                            cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(#"{"result": "\#(good ? "reset" : "unavailable")"}"#.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+}
+
+@Test func claudeUsesOnlyTheChosenResetAndAnUnknownAnswerIsNoSuccess() async throws {
+    let config = URLSessionConfiguration.ephemeral
+    config.protocolClasses = [ClaimFixture.self]
+    let session = URLSession(configuration: config)
+    defer { session.invalidateAndCancel() }
+    let attempt = try #require(UUID(uuidString: "00000000-0000-0000-0000-00000000000A"))
+    let outcome = try await ClaudeUsageAPI.useBankedReset(
+        grantID: "fable", organization: "org-1", attempt: attempt, accessToken: "t", session: session)
+    #expect(outcome == .reset)
+    await #expect(throws: ProviderError.self) {
+        try await ClaudeUsageAPI.useBankedReset(
+            grantID: "other", organization: "org-1", attempt: attempt, accessToken: "t", session: session)
+    }
+}
+
+@Test func aUsedClaudeResetLeavesTheOthers() async throws {
+    let json = Data(#"""
+    {"cedar_ember": {"eligible": true, "grants": [
+      {"id": "full", "resets_left": 1, "paused": false, "usable_now": true, "clears": ["seven_day", "seven_day_overage_included"]},
+      {"id": "fable", "resets_left": 2, "paused": false, "usable_now": true, "clears": ["seven_day_overage_included"]},
+      {"id": "later", "resets_left": 1, "paused": false, "usable_now": false}]}}
+    """#.utf8)
+    let grants = try JSONDecoder().decode(ClaudeUsageAPI.UsageResponse.self, from: json).resetGrants
+    let cache = ClaudeResetGrants()
+    let before = await cache.available(for: "a") { grants }
+    #expect(before?.map(\.grantID) == ["full", "fable", "fable", nil])
+    #expect(before?.map(\.isModelSpecific) == [false, true, true, false])
+    await cache.record(.nothingToReset, grantID: "full", for: "a")
+    await cache.record(.reset, grantID: "fable", for: "a")
+    #expect(await cache.available(for: "a") { grants }?.map(\.grantID) == ["full", "fable", nil])
 }
 
 // MARK: Incidents

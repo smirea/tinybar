@@ -16,7 +16,7 @@ Antigravity usage of other machines, read over SSH.
   small so the daily rebase stays clean. The fork's columns and legacy clean-ups are run by `ForkSchema.swift` after
   upstream's migrations, on upstream's schema version.
 
-The Codex card can also use a banked reset, through `codex app-server` ([fork ADR 1](docs/adr/fork-1-using-codex-banked-resets.md)).
+The Codex and Claude cards can also use a banked reset, through `codex app-server` and Claude Code's own claim request ([fork ADR 1](docs/adr/fork-1-using-codex-banked-resets.md)).
 Antigravity limits come from `agy usage --json`, the probe T3 Code reads since 0.1.14, instead of `agy -p /usage`;
 an unused bucket's 1970 reset counts as not started (`Gemini/GeminiProvider.swift`).
 Grok limits come from Grok Build 2.0's `grok usage --json`, and its token history from

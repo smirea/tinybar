@@ -987,7 +987,8 @@ private struct Extras: View {
     let snapshot: ProviderSnapshot
     /// Inside an Account's row there's a platter already.
     var onPlatter = true
-    var useReset: (() async throws -> BankedResetOutcome)?
+    var useReset: UseBankedReset?
+    @State private var codexAttempt = UUID()
 
     var body: some View {
         let lines = VStack(spacing: 0) {
@@ -999,22 +1000,11 @@ private struct Extras: View {
             if let banked = snapshot.bankedResets?.filter(\.isAvailable), !banked.isEmpty {
                 line("\(banked.count) banked reset\(banked.count == 1 ? "" : "s")", icon: "arrow.counterclockwise", value: "expires")
                 ForEach(banked.sorted { ($0.expiresAt ?? .distantFuture) < ($1.expiresAt ?? .distantFuture) }) { reset in
-                    HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        Text(reset.title ?? "Limit reset").fixedSize(horizontal: false, vertical: true)
-                        Spacer(minLength: 0)
-                        Text(reset.expiresAt.map(Self.expiry) ?? "never").monospacedDigit().fixedSize()
-                    }
-                    .font(.system(size: 11))
-                    .foregroundStyle(.secondary)
-                    .padding(.leading, 40)
-                    .padding(.trailing, 14)
-                    .padding(.bottom, 7)
+                    BankedResetRow(reset: reset, provider: snapshot.provider, left: left(reset), use: useReset)
                 }
-                if let useReset {
-                    BankedResetControl(
-                        provider: snapshot.provider,
-                        left: snapshot.windows.filter { !$0.isModelSpecific }.map(\.remainingPercent).min(),
-                        use: useReset)
+                // Codex picks the reset itself, so it has one button for all of them.
+                if snapshot.provider == .codex, let useReset {
+                    BankedResetControl(provider: .codex, left: left(nil), attempt: $codexAttempt, use: { try await useReset(nil, $0) })
                 }
             }
             if let used = snapshot.creditsUsed {
@@ -1028,12 +1018,9 @@ private struct Extras: View {
         if onPlatter { lines.platter(cornerRadius: 16) } else { lines }
     }
 
-    /// A countdown in the last week, when the hour matters; a date before that.
-    private static func expiry(_ date: Date) -> String {
-        let now = Date()
-        if date.timeIntervalSince(now) < 7 * 86400 { return "in \(Format.countdown(to: date))" }
-        let sameYear = Calendar.current.isDate(date, equalTo: now, toGranularity: .year)
-        return date.formatted(sameYear ? .dateTime.month().day() : .dateTime.month().day().year())
+    /// The least any window the reset refills has left.
+    private func left(_ reset: BankedReset?) -> Double? {
+        snapshot.windows.filter { $0.isModelSpecific == (reset?.isModelSpecific ?? false) }.map(\.remainingPercent).min()
     }
 
     private func line(_ title: String, icon: String, value: String) -> some View {
@@ -1052,14 +1039,74 @@ private struct Extras: View {
     }
 }
 
+/// Uses a Banked Reset: which one, where that can be chosen, and the id of the attempt, the same
+/// for a retry after an error so it can't use a second reset.
+typealias UseBankedReset = @MainActor (BankedReset?, UUID) async throws -> BankedResetOutcome
+
+/// One Banked Reset: its name, when it expires and, where it can be used on its own, a button.
+private struct BankedResetRow: View {
+    let reset: BankedReset
+    let provider: ProviderID
+    let left: Double?
+    let use: UseBankedReset?
+    @State private var isUsing = false
+    /// Kept here, as the control goes away when an error is dismissed.
+    @State private var attempt = UUID()
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
+                Text(reset.title ?? "Limit reset").fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text(reset.expiresAt.map(Self.expiry) ?? "never").monospacedDigit()
+                    if use != nil, reset.grantID != nil, !isUsing {
+                        Button { setUsing(true) } label: {
+                            Text("Use").fontWeight(.medium).foregroundStyle(provider.color).contentShape(Rectangle())
+                        }
+                        .buttonStyle(PressScale())
+                        .accessibilityLabel("Use \(reset.title ?? "limit reset")")
+                    }
+                }
+                .fixedSize()
+            }
+            .font(.system(size: 11))
+            .foregroundStyle(.secondary)
+            .padding(.leading, 40)
+            .padding(.trailing, 14)
+            .padding(.bottom, 7)
+            if isUsing, let use {
+                BankedResetControl(provider: provider, left: left, attempt: $attempt, use: { try await use(reset, $0) }, onClose: { setUsing(false) })
+            }
+        }
+    }
+
+    private func setUsing(_ value: Bool) {
+        withAnimation(reduceMotion ? Motion.reduced : Motion.page) { isUsing = value }
+    }
+
+    /// A countdown in the last week, when the hour matters; a date before that.
+    private static func expiry(_ date: Date) -> String {
+        let now = Date()
+        if date.timeIntervalSince(now) < 7 * 86400 { return "in \(Format.countdown(to: date))" }
+        let sameYear = Calendar.current.isDate(date, equalTo: now, toGranularity: .year)
+        return date.formatted(sameYear ? .dateTime.month().day() : .dateTime.month().day().year())
+    }
+}
+
 /// Using a Banked Reset, confirmed in place. A reset while a window still has more than a fifth
 /// left throws that much away, so it is confirmed twice.
 private struct BankedResetControl: View {
     let provider: ProviderID
     /// The least any window a reset refills has left.
     let left: Double?
-    let use: () async throws -> BankedResetOutcome
-    @State private var step = Step.idle
+    let use: @MainActor (UUID) async throws -> BankedResetOutcome
+    /// Set when it was opened from a reset's row: it starts at the confirmation and closes back to it.
+    var onClose: (() -> Void)?
+    @State private var step: Step
+    /// Renewed once an attempt is answered; the same for a retry after an error.
+    @Binding private var attempt: UUID
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     enum Step: Equatable {
@@ -1069,6 +1116,18 @@ private struct BankedResetControl: View {
 
     static let wasteThreshold = 20.0
 
+    init(
+        provider: ProviderID, left: Double?, attempt: Binding<UUID>, use: @escaping @MainActor (UUID) async throws -> BankedResetOutcome,
+        onClose: (() -> Void)? = nil)
+    {
+        self.provider = provider
+        self.left = left
+        _attempt = attempt
+        self.use = use
+        self.onClose = onClose
+        _step = State(initialValue: onClose == nil ? .idle : .confirm)
+    }
+
     var body: some View {
         HStack(spacing: 12) {
             switch step {
@@ -1077,7 +1136,7 @@ private struct BankedResetControl: View {
                     .help("Uses one banked reset to refill your Codex limits")
                 Spacer()
             case .confirm:
-                Text("Use a banked reset now?").foregroundStyle(.secondary)
+                Text(onClose == nil ? "Use a banked reset now?" : "Use this reset now?").foregroundStyle(.secondary)
                 Spacer()
                 action("Cancel", color: .secondary) { advance(.idle) }
                 action("Reset", color: provider.color) {
@@ -1115,6 +1174,7 @@ private struct BankedResetControl: View {
     }
 
     private func advance(_ next: Step) {
+        if next == .idle, let onClose { return onClose() }
         withAnimation(reduceMotion ? Motion.reduced : Motion.page) { step = next }
     }
 
@@ -1122,7 +1182,9 @@ private struct BankedResetControl: View {
         advance(.working)
         Task {
             do {
-                advance(Self.finished(try await use()))
+                let outcome = try await use(attempt)
+                attempt = UUID()
+                advance(Self.finished(outcome))
             } catch {
                 advance(.finished((error as? LocalizedError)?.errorDescription ?? "Couldn't reset", failed: true))
             }
@@ -1134,7 +1196,8 @@ private struct BankedResetControl: View {
         case .reset: .finished("Limits reset", failed: false)
         case .nothingToReset: .finished("Nothing to reset yet. No reset used.", failed: true)
         case .noCredit: .finished("No banked resets left", failed: true)
-        case .alreadyRedeemed: .finished("Already reset", failed: false)
+        case .alreadyRedeemed: .finished("Already used", failed: false)
+        case .coolingDown: .finished("Not available yet. No reset used.", failed: true)
         }
     }
 }

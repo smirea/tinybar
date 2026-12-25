@@ -23,16 +23,39 @@ public struct ClaudeProvider: UsageProvider {
         // `get_usage` leaves Banked Resets out. The CLI has just renewed the login if it had to, so
         // the token is fresh; without one, or on any failure, the limits show as they are.
         if snapshot.bankedResets == nil {
-            let folder = folder
-            let who = identity()
-            let login = [folder?.path, who?.email, who?.organization].map { $0 ?? "" }.joined(separator: "\n")
-            snapshot.bankedResets = await ClaudeResetGrants.shared.available(for: login) {
-                let token = await Task.detached(priority: .utility) { ClaudeCredentials.accessToken(folder: folder) }.value
-                guard let token else { throw ProviderError.loginExpired }
+            snapshot.bankedResets = await ClaudeResetGrants.shared.available(for: loginKey(identity())) {
+                guard let token = await accessToken() else { throw ProviderError.loginExpired }
                 return try await ClaudeUsageAPI.fetchResetGrants(accessToken: token, session: .tinybar)
             }
         }
         return snapshot
+    }
+
+    /// Uses one of this login's Banked Resets (fork ADR 1). No CLI command does this without a
+    /// terminal, so it is the one request that changes state Tinybar sends itself.
+    public func useBankedReset(grantID: String, attempt: UUID) async throws -> BankedResetOutcome {
+        let who = identity()
+        guard let organization = who?.organization, !organization.isEmpty else { throw ProviderError.loginExpired }
+        var token = await accessToken()
+        if token == nil {
+            // Has the CLI renew the login.
+            _ = try await ClaudeCLIUsage.fetch(folder: folder)
+            token = await accessToken()
+        }
+        guard let token else { throw ProviderError.loginExpired }
+        let outcome = try await ClaudeUsageAPI.useBankedReset(
+            grantID: grantID, organization: organization, attempt: attempt, accessToken: token, session: .tinybar)
+        await ClaudeResetGrants.shared.record(outcome, grantID: grantID, for: loginKey(who))
+        return outcome
+    }
+
+    private func accessToken() async -> String? {
+        let folder = folder
+        return await Task.detached(priority: .utility) { ClaudeCredentials.accessToken(folder: folder) }.value
+    }
+
+    private func loginKey(_ who: LoginIdentity?) -> String {
+        [folder?.path, who?.email, who?.organization].map { $0 ?? "" }.joined(separator: "\n")
     }
 }
 
@@ -63,5 +86,14 @@ actor ClaudeResetGrants {
         }
         let resets = known[login]?.available(at: now) ?? []
         return resets.isEmpty ? nil : resets
+    }
+
+    /// Takes a used reset off the known ones, rather than spend a request on asking again.
+    func record(_ outcome: BankedResetOutcome, grantID: String, for login: String) {
+        switch outcome {
+        case .reset: known[login]?.spend(grantID)
+        case .alreadyRedeemed, .noCredit: known[login]?.spend(grantID, all: true)
+        case .nothingToReset, .coolingDown: break
+        }
     }
 }
