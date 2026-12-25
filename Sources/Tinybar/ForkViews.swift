@@ -378,9 +378,9 @@ struct UnpricedModelsNotice: View {
 
     private var subtitle: String {
         switch refreshResult {
-        case true:
+        case true?:
             "Still missing on models.dev — update model pricing in Tinybar."
-        case false:
+        case false?:
             "Couldn't reach models.dev. Try again later."
         case nil:
             "Update pricing to include \(models.count == 1 ? "it" : "them") in totals."
