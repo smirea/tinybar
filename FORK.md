@@ -17,8 +17,6 @@ Antigravity usage of other machines, read over SSH.
   upstream's migrations, on upstream's schema version.
 
 The Codex and Claude cards can also use a banked reset, through `codex app-server` and Claude Code's own claim request ([fork ADR 1](docs/adr/fork-1-using-codex-banked-resets.md)).
-Antigravity limits come from `agy usage --json`, the probe T3 Code reads since 0.1.14, instead of `agy -p /usage`;
-an unused bucket's 1970 reset counts as not started (`Gemini/GeminiProvider.swift`).
 Grok limits come from Grok Build 2.0's `grok usage --json`, and its token history from
 `~/.grok/agent-host/sessions/*/usage.json`, here and on `RemoteHosts`, priced at models.dev's `xai` rates
 ([fork ADR 5](docs/adr/fork-5-grok-build-2.md)). That replaced upstream's billing read with the x.ai token, which 2.0 no

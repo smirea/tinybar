@@ -34,7 +34,7 @@ enum UsageCommand {
         process.environment = env
         let stdout = Pipe()
         let stderrURL = workDir.appendingPathComponent("stderr")
-        FileManager.default.createFile(atPath: stderrURL.path, contents: nil)
+        FileManager.default.createFile(atPath: stderrURL.path, contents: nil, attributes: [.posixPermissions: 0o600])
         let stderr = try FileHandle(forWritingTo: stderrURL)
         defer { try? stderr.close() }
         process.standardInput = FileHandle.nullDevice
@@ -62,12 +62,19 @@ enum UsageCommand {
         }
         guard output.count <= maxOutput else { throw ProviderError.unexpected("\(name) usage report is too large") }
         process.waitUntilExit()
+        try? stderr.close()
         guard process.terminationReason == .exit else {
             throw ProviderError.unexpected("\(name) usage did not finish in \(Int(timeout))s")
         }
         guard process.terminationStatus == 0, !output.isEmpty else {
-            let text = (try? Data(contentsOf: stderrURL)).map { String(decoding: $0.prefix(16 * 1024), as: UTF8.self) } ?? ""
-            throw Failure(stderr: text)
+            let errData: Data
+            if let reader = try? FileHandle(forReadingFrom: stderrURL) {
+                defer { try? reader.close() }
+                errData = reader.readData(ofLength: 16_384)
+            } else {
+                errData = Data()
+            }
+            throw Failure(stderr: String(decoding: errData, as: UTF8.self))
         }
         return output
     }
